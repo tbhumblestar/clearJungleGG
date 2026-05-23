@@ -4,7 +4,7 @@
 초기 운영 비용 최소화(Zero-Cost)와 트래픽 분산 처리에 최적화된 하이브리드 클라우드 아키텍처를 채택합니다.
 
 * **Frontend:** Next.js (App Router) → **Vercel (Hobby/Free Tier)** ✅ 배포 완료
-* **Backend / Batch:** Spring WebFlux (Kotlin) → **AWS EC2 (Free Tier, t2.micro)** ⬜ 앱 배포 미완
+* **Backend / Batch:** Spring WebFlux (Kotlin) → **AWS EC2 (Free Tier, t2.micro)** ✅ 배포 완료
   * 배치 스케줄러(Riot API 데이터 수집)도 동일 서버에서 Spring Scheduler로 구동
   * Kotlin Coroutines + WebClient로 넌블로킹 대량 API 호출
 * **Database:** PostgreSQL → **Supabase (Free Tier)** ✅ 운영 중
@@ -26,9 +26,10 @@
   * PR(Pull Request) 생성 시 Preview URL 자동 생성.
 * **네트워크 전략:** 외부 에셋(라이엇 이미지, 유튜브 영상)에 대한 트래픽을 프론트엔드 서버가 부담하지 않으므로, Vercel의 무료 티어(Hobby) 대역폭 한도 내에서 대규모 사용자 수용 가능.
 
-### B. 백엔드 및 배치 파이프라인 (AWS EC2 Free Tier) — 인프라 ✅ / 앱 배포 ⬜
+### B. 백엔드 및 배치 파이프라인 (AWS EC2 Free Tier) ✅
 * **역할:** 프론트엔드 API 요청 처리(`GET /api/v1/champions` 등) 및 Riot API 데이터 수집 배치 작업.
-* **인스턴스:** t2.micro (1 vCPU, 1GB RAM), Ubuntu AMI — Free Tier 12개월 무료.
+* **인스턴스:** t2.micro (1 vCPU, 1GB RAM), Ubuntu 26.04 LTS — Free Tier 12개월 무료.
+* **런타임:** OpenJDK 25, JVM 옵션 `-Xms256m -Xmx512m`
 * **Elastic IP:** 할당 완료 (고정 퍼블릭 IP). 접속 정보는 `DEV_GUIDE.md` 참고.
 * **접속:** `DEV_GUIDE.md` 참고 (접속 정보는 gitignore 대상 파일에서 관리)
 * **배치 스케줄러:** Spring Scheduler(@Scheduled)로 동일 서버에서 주기적 실행.
@@ -36,7 +37,11 @@
   1. 매일 01시 KST에 전날 매치 데이터 수집 (Spring Scheduler).
   2. 천상계 유저 풀(~1,000명) → 매치 ID → 매치 상세 → 타임라인 분석 순차 처리.
   3. 순수성 검증 통과한 풀캠프 클리어 기록 + 챔피언 통계/상성 데이터를 Supabase(DB)에 저장.
-* **남은 작업:** JAR 빌드 및 배포, 환경변수 설정, systemd 서비스 등록, CI/CD 파이프라인 구축.
+* **앱 배포 구조:**
+  * JAR 위치: `/opt/jungleclear/app.jar`
+  * 환경변수: `/opt/jungleclear/backend.env` (DB_URL, DB_USERNAME, DB_PASSWORD, RIOT_API_KEY)
+  * 서비스: `jungleclear.service` (systemd, 자동 시작/재시작)
+  * 로그 확인: `sudo journalctl -u jungleclear -f`
 
 ### C. 네트워크 및 도메인 (Cloudflare Tunnel) ✅
 * **도메인:** `clearjungle.win` (Cloudflare에서 관리)
@@ -62,7 +67,36 @@
 ---
 
 ## 4. CI/CD 파이프라인 요약
-1. **Local Dev:** 개발자가 코드를 작성하고 GitHub에 Push.
-2. **GitHub:** `main` 브랜치에 코드가 병합(Merge)됨.
-3. **Frontend (Vercel):** ✅ GitHub Webhook을 감지하여 자동 배포.
-4. **Backend (GitHub Actions):** ⬜ `.github/workflows`에 정의된 스크립트가 실행되어 빌드, 테스트 후 EC2로 배포. (미구축)
+
+### Frontend (Vercel) ✅
+`main` 브랜치에 Push/Merge 시 Vercel이 자동 빌드 및 배포.
+
+### Backend (GitHub Actions + Self-Hosted Runner) ✅
+EC2 보안 그룹의 인바운드 포트를 열지 않기 위해 **Self-Hosted Runner** 방식을 채택.
+
+**트리거 조건:**
+* `main` 브랜치 Push 시 `backend/**` 경로 변경이 있을 때 자동 실행
+* `workflow_dispatch`로 수동 트리거 가능
+
+**파이프라인 흐름:**
+```
+[GitHub Push] → [Job 1: Build (GitHub-hosted runner)]
+                    ├─ Checkout 코드
+                    ├─ Java 25 설정
+                    ├─ ./gradlew bootJar
+                    └─ JAR 아티팩트 업로드
+               → [Job 2: Deploy (Self-hosted runner on EC2)]
+                    ├─ 아티팩트 다운로드
+                    ├─ systemctl stop jungleclear
+                    ├─ JAR 파일 교체 (app.jar)
+                    └─ systemctl start jungleclear
+```
+
+**배포 전략:** t2.micro(1GB RAM)의 메모리 제약으로 무중단 배포 불가. **다운타임 허용 방식** (서비스 중지 → 교체 → 시작, 약 10~20초).
+
+**Self-Hosted Runner:**
+* 설치 위치: `/opt/actions-runner`
+* 서비스: `actions.runner.tbhumblestar-clearJungleGG.jungleclear-ec2.service` (systemd)
+* EC2 재부팅 시 자동 시작
+
+**워크플로우 파일:** `.github/workflows/deploy-backend.yml`
