@@ -1,0 +1,49 @@
+name: Deploy Backend to EC2
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: oracle
+          java-version: 25
+
+      - name: Build JAR
+        working-directory: backend
+        run: ./gradlew bootJar --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/build/libs/*.jar
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: self-hosted
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: /opt/jungleclear/staging
+
+      - name: Stop → Replace → Start
+        run: |
+          cd /opt/jungleclear
+          sudo systemctl stop jungleclear || true
+          JAR_FILE=$(ls -t staging/*.jar | head -1)
+          cp "$JAR_FILE" app.jar
+          rm -rf staging
+          sudo systemctl start jungleclear
+          sleep 10
+          sudo systemctl is-active jungleclear
