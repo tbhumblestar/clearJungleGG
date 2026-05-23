@@ -13,3 +13,4 @@
 
 ## 절대 규칙
 - **DDL(CREATE, ALTER, DROP TABLE 등)은 절대 실행하지 않는다.** DB 스키마 변경은 반드시 개발자가 직접 수행한다. SQL 파일(`backend/sql/`)의 작성/수정도 개발자 지시 없이 임의로 하지 않는다.
+- **`ddl-auto` 설정은 `validate`로 유지한다.** `update`, `create`, `create-drop` 등 Hibernate가 자동으로 DDL을 실행하는 설정으로 절대 변경하지 않는다.
