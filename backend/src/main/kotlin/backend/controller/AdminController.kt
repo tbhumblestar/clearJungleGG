@@ -2,9 +2,12 @@ package backend.controller
 
 import backend.config.RiotApiProperties
 import backend.riot.RiotApiClient
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.tags.Tag
 import org.springframework.web.bind.annotation.*
 import java.io.File
 
+@Tag(name = "Admin", description = "서버 관리 (Riot API 키 등)")
 @RestController
 @RequestMapping("/api/v1/admin")
 class AdminController(
@@ -12,6 +15,10 @@ class AdminController(
     private val riotApiClient: RiotApiClient
 ) {
 
+    @Operation(
+        summary = "Riot API 키 유효성 검증",
+        description = "현재 설정된 Riot API 키로 챌린저 리그 조회를 시도하여 키가 유효한지 확인한다. 401이면 키가 만료된 상태."
+    )
     @GetMapping("/riot-key/validate")
     suspend fun validateKey(): KeyValidationResponse {
         return try {
@@ -30,6 +37,10 @@ class AdminController(
         }
     }
 
+    @Operation(
+        summary = "Riot API 키 교체",
+        description = "메모리의 API 키를 즉시 교체하고, EC2 환경변수 파일(/opt/jungleclear/backend.env)도 함께 업데이트한다. 재시작 없이 즉시 적용."
+    )
     @PostMapping("/riot-key")
     suspend fun updateKey(@RequestBody request: UpdateKeyRequest): UpdateKeyResponse {
         val oldPrefix = riotApiProperties.apiKey.take(12) + "..."
