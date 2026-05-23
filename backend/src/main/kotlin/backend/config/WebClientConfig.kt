@@ -3,7 +3,7 @@ package backend.config
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.http.codec.ClientCodecConfigurer
+import org.springframework.web.reactive.function.client.ClientRequest
 import org.springframework.web.reactive.function.client.ExchangeStrategies
 import org.springframework.web.reactive.function.client.WebClient
 
@@ -14,12 +14,19 @@ class WebClientConfig(private val props: RiotApiProperties) {
         .codecs { it.defaultCodecs().maxInMemorySize(5 * 1024 * 1024) }
         .build()
 
+    private fun riotTokenFilter() =
+        { request: ClientRequest, next: (ClientRequest) -> org.reactivestreams.Publisher<org.springframework.web.reactive.function.client.ClientResponse> ->
+            next(ClientRequest.from(request).header("X-Riot-Token", props.apiKey).build())
+        }
+
     @Bean
     @Qualifier("krWebClient")
     fun krWebClient(): WebClient =
         WebClient.builder()
             .baseUrl(props.krBaseUrl)
-            .defaultHeader("X-Riot-Token", props.apiKey)
+            .filter { request, next ->
+                next.exchange(ClientRequest.from(request).header("X-Riot-Token", props.apiKey).build())
+            }
             .build()
 
     @Bean
@@ -27,7 +34,9 @@ class WebClientConfig(private val props: RiotApiProperties) {
     fun asiaWebClient(): WebClient =
         WebClient.builder()
             .baseUrl(props.asiaBaseUrl)
-            .defaultHeader("X-Riot-Token", props.apiKey)
+            .filter { request, next ->
+                next.exchange(ClientRequest.from(request).header("X-Riot-Token", props.apiKey).build())
+            }
             .exchangeStrategies(largeBufferStrategies)
             .build()
 
