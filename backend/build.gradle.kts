@@ -36,7 +36,7 @@ dependencies {
 	implementation("io.projectreactor.kotlin:reactor-kotlin-extensions")
 
 	// API 문서
-	implementation("org.springdoc:springdoc-openapi-starter-webflux-ui:2.8.8")
+	implementation("org.springdoc:springdoc-openapi-starter-webflux-ui:3.0.3")
 
 	// DB
 	runtimeOnly("org.postgresql:postgresql")
