@@ -18,7 +18,7 @@ class ChampionSyncService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    data class SyncResult(val total: Int, val created: Int, val updated: Int)
+    data class SyncResult(val total: Int, val created: Int, val updated: Int, val patchVersion: String)
 
     suspend fun sync(): SyncResult {
         val latestVersion = riotApiClient.getLatestVersion()
@@ -66,7 +66,7 @@ class ChampionSyncService(
 
             championJpaService.saveAll(champions)
             log.info("[Step0:챔피언 동기화] 완료 — total: ${champions.size}, created: $created, updated: $updated")
-            SyncResult(total = champions.size, created = created, updated = updated)
+            SyncResult(total = champions.size, created = created, updated = updated, patchVersion = patchVersion)
         }
     }
 

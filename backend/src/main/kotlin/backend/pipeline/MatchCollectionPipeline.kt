@@ -1,10 +1,13 @@
 package backend.pipeline
 
+import backend.domain.pipeline.PipelineRunLog
 import backend.jpa.ChampionJpaService
+import backend.jpa.PipelineRunLogJpaService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -16,7 +19,8 @@ class MatchCollectionPipeline(
     private val matchDetailProcessor: MatchDetailProcessor,
     private val timelineAnalyzer: TimelineAnalyzer,
     private val statsAggregator: StatsAggregator,
-    private val championJpaService: ChampionJpaService
+    private val championJpaService: ChampionJpaService,
+    private val pipelineRunLogJpaService: PipelineRunLogJpaService
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -39,66 +43,90 @@ class MatchCollectionPipeline(
         var stepStart = System.currentTimeMillis()
         log.info("[Step0:챔피언 동기화] 시작...")
         val syncResult = championSyncService.sync()
+        val patchVersion = syncResult.patchVersion
         log.info("[Step0:챔피언 동기화] 완료 — ${elapsedSec(stepStart)}초 소요")
+
+        val runLog = withContext(Dispatchers.IO) {
+            pipelineRunLogJpaService.save(PipelineRunLog(targetDate = targetDate, patchVersion = patchVersion))
+        }
 
         val allChampions = withContext(Dispatchers.IO) { championJpaService.findAll() }
         val championKeyToIdMap = allChampions.associate { it.key to it.id }
         val championNameNormalizer = allChampions.associate { it.id.lowercase() to it.id }
 
-        // Step 1: 유저 풀 수집
-        stepStart = System.currentTimeMillis()
-        log.info("[Step1:유저 풀 수집] 시작...")
-        val fullUserPool = userPoolCollector.collect()
-        val userPool = if (userLimit != null) fullUserPool.take(userLimit) else fullUserPool
-        if (userLimit != null) log.info("[Step1:유저 풀 수집] limit=$userLimit 적용 (전체 ${fullUserPool.size}명 중 ${userPool.size}명)")
-        val puuidToTier = userPool.associate { it.puuid to it.tier }
-        log.info("[Step1:유저 풀 수집] 완료 — ${elapsedSec(stepStart)}초 소요")
+        try {
+            // Step 1: 유저 풀 수집
+            stepStart = System.currentTimeMillis()
+            log.info("[Step1:유저 풀 수집] 시작...")
+            val fullUserPool = userPoolCollector.collect()
+            val userPool = if (userLimit != null) fullUserPool.take(userLimit) else fullUserPool
+            if (userLimit != null) log.info("[Step1:유저 풀 수집] limit=$userLimit 적용 (전체 ${fullUserPool.size}명 중 ${userPool.size}명)")
+            val puuidToTier = userPool.associate { it.puuid to it.tier }
+            log.info("[Step1:유저 풀 수집] 완료 — ${elapsedSec(stepStart)}초 소요")
 
-        // Step 2: 매치 ID 수집
-        stepStart = System.currentTimeMillis()
-        log.info("[Step2:매치 ID 수집] 시작 — ${userPool.size}명 대상")
-        val kst = ZoneId.of("Asia/Seoul")
-        val startOfDay = targetDate.atStartOfDay(kst).toEpochSecond()
-        val endOfDay = targetDate.plusDays(1).atStartOfDay(kst).toEpochSecond() - 1
-        val matchIds = matchIdCollector.collect(userPool.map { it.puuid }, startOfDay, endOfDay)
-        log.info("[Step2:매치 ID 수집] 완료 — ${elapsedSec(stepStart)}초 소요, 신규 ${matchIds.size}경기")
+            // Step 2: 매치 ID 수집
+            stepStart = System.currentTimeMillis()
+            log.info("[Step2:매치 ID 수집] 시작 — ${userPool.size}명 대상")
+            val kst = ZoneId.of("Asia/Seoul")
+            val startOfDay = targetDate.atStartOfDay(kst).toEpochSecond()
+            val endOfDay = targetDate.plusDays(1).atStartOfDay(kst).toEpochSecond() - 1
+            val matchIds = matchIdCollector.collect(userPool.map { it.puuid }, startOfDay, endOfDay)
+            log.info("[Step2:매치 ID 수집] 완료 — ${elapsedSec(stepStart)}초 소요, 신규 ${matchIds.size}경기")
 
-        // Step 3: 매치 상세 처리
-        stepStart = System.currentTimeMillis()
-        log.info("[Step3:매치 상세 처리] 시작 — ${matchIds.size}경기 대상")
-        val processResult = matchDetailProcessor.process(matchIds, puuidToTier, championKeyToIdMap, championNameNormalizer)
-        log.info("[Step3:매치 상세 처리] 완료 — ${elapsedSec(stepStart)}초 소요")
+            // Step 3: 매치 상세 처리
+            stepStart = System.currentTimeMillis()
+            log.info("[Step3:매치 상세 처리] 시작 — ${matchIds.size}경기 대상")
+            val processResult = matchDetailProcessor.process(matchIds, puuidToTier, championKeyToIdMap, championNameNormalizer)
+            log.info("[Step3:매치 상세 처리] 완료 — ${elapsedSec(stepStart)}초 소요")
 
-        // Step 4: 타임라인 분석
-        stepStart = System.currentTimeMillis()
-        log.info("[Step4:타임라인 분석] 시작 — ${processResult.junglersByMatch.size}경기 대상")
-        val timelineResult = timelineAnalyzer.analyze(processResult.junglersByMatch)
-        log.info("[Step4:타임라인 분석] 완료 — ${elapsedSec(stepStart)}초 소요")
+            // Step 4: 타임라인 분석
+            stepStart = System.currentTimeMillis()
+            log.info("[Step4:타임라인 분석] 시작 — ${processResult.junglersByMatch.size}경기 대상")
+            val timelineResult = timelineAnalyzer.analyze(processResult.junglersByMatch)
+            log.info("[Step4:타임라인 분석] 완료 — ${elapsedSec(stepStart)}초 소요")
 
-        // Step 5: 통계 집계
-        stepStart = System.currentTimeMillis()
-        log.info("[Step5:통계 집계] 시작...")
-        val statsResult = statsAggregator.aggregate()
-        log.info("[Step5:통계 집계] 완료 — ${elapsedSec(stepStart)}초 소요")
+            // Step 5: 통계 집계
+            stepStart = System.currentTimeMillis()
+            log.info("[Step5:통계 집계] 시작...")
+            val statsResult = statsAggregator.aggregate()
+            log.info("[Step5:통계 집계] 완료 — ${elapsedSec(stepStart)}초 소요")
 
-        val totalElapsed = elapsedSec(pipelineStart)
-        log.info("========================================")
-        log.info("  파이프라인 완료 — 총 ${totalElapsed}초")
-        log.info("  매치 기록: ${processResult.savedCount}건")
-        log.info("  클리어 기록: ${timelineResult.clearRecordsCreated}건")
-        log.info("  챔피언 통계: ${statsResult.statsCount}건")
-        log.info("  상성 데이터: ${statsResult.matchupCount}건")
-        log.info("  클리어 통계: ${statsResult.clearStatsCount}건")
-        log.info("========================================")
+            val totalElapsed = elapsedSec(pipelineStart)
+            log.info("========================================")
+            log.info("  파이프라인 완료 — 총 ${totalElapsed}초")
+            log.info("  매치 기록: ${processResult.savedCount}건")
+            log.info("  클리어 기록: ${timelineResult.clearRecordsCreated}건")
+            log.info("  챔피언 통계: ${statsResult.statsCount}건")
+            log.info("  상성 데이터: ${statsResult.matchupCount}건")
+            log.info("  클리어 통계: ${statsResult.clearStatsCount}건")
+            log.info("========================================")
 
-        return PipelineResult(
-            championSync = syncResult,
-            userPoolSize = userPool.size,
-            uniqueMatchIds = matchIds.size,
-            processResult = processResult,
-            timelineResult = timelineResult,
-            statsResult = statsResult
-        )
+            withContext(Dispatchers.IO) {
+                runLog.status = PipelineRunLog.Status.SUCCESS
+                runLog.userPoolSize = userPool.size
+                runLog.matchCount = processResult.savedCount
+                runLog.clearRecordCount = timelineResult.clearRecordsCreated
+                runLog.finishedAt = Instant.now()
+                pipelineRunLogJpaService.save(runLog)
+            }
+
+            return PipelineResult(
+                championSync = syncResult,
+                userPoolSize = userPool.size,
+                uniqueMatchIds = matchIds.size,
+                processResult = processResult,
+                timelineResult = timelineResult,
+                statsResult = statsResult
+            )
+        } catch (e: Exception) {
+            withContext(Dispatchers.IO) {
+                runLog.status = PipelineRunLog.Status.FAILED
+                runLog.errorMessage = e.message?.take(1000)
+                runLog.finishedAt = Instant.now()
+                pipelineRunLogJpaService.save(runLog)
+            }
+            throw e
+        }
     }
 
     private fun elapsedSec(startMs: Long): Long = (System.currentTimeMillis() - startMs) / 1000
