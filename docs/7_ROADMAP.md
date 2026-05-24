@@ -45,6 +45,12 @@
 - ✅ 단위 테스트 + 통합 테스트 (MockWebServer + H2)
 - ✅ 실데이터 파이프라인 검증 완료 (2026-04-25)
 - ✅ EC2 배포 완료 — GitHub Actions CI/CD + Self-Hosted Runner (2026-05-23)
+- ✅ 파이프라인 실행 로깅 (`pipeline_run_log` 테이블, 날짜/패치/결과 기록) (2026-05-23)
+- ✅ `ddl-auto: validate` 적용 — Hibernate 자동 DDL 차단 (2026-05-23)
+- ✅ Admin API — Riot API 키 유효성 검증 / 런타임 교체 (`X-Admin-Key` 인증) (2026-05-23)
+- ✅ 파이프라인 상태 조회 API (`GET /api/v1/pipeline/status?date=`) (2026-05-23)
+- ✅ Swagger UI 적용 — springdoc-openapi 3.0.3, 프로덕션 비활성화 / 로컬 전용 (2026-05-24)
+- ✅ 어드민 페이지 — 정적 HTML + X-Admin-Key sessionStorage 방식 (월별 캘린더, 실행 이력, Riot API 키 관리) (2026-05-24)
 
 **실데이터 검증 결과 (2026-04-25, 패치 16.8):**
 - 유저 풀: 1,000명 (챌린저 300 + 그마 700)

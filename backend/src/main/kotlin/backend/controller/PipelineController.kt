@@ -12,7 +12,7 @@ import java.time.LocalDate
 
 @Tag(name = "Pipeline", description = "데이터 수집 파이프라인 관리")
 @RestController
-@RequestMapping("/api/v1/pipeline")
+@RequestMapping("/api/v1/admin/pipeline")
 class PipelineController(
     private val pipeline: MatchCollectionPipeline,
     private val pipelineRunLogJpaService: PipelineRunLogJpaService
@@ -51,6 +51,20 @@ class PipelineController(
         )
     }
 
+    @Operation(
+        summary = "파이프라인 실행 이력 조회",
+        description = "최근 파이프라인 실행 기록을 최신순으로 반환한다."
+    )
+    @GetMapping("/runs")
+    suspend fun runs(
+        @Parameter(description = "조회 건수 (기본 20)")
+        @RequestParam(required = false, defaultValue = "20") limit: Int
+    ): List<RunSummary> {
+        return pipelineRunLogJpaService.findAll()
+            .take(limit)
+            .map { RunSummary.from(it) }
+    }
+
     data class StatusResponse(
         val targetDate: LocalDate,
         val completed: Boolean,
@@ -59,6 +73,7 @@ class PipelineController(
     )
 
     data class RunSummary(
+        val targetDate: String,
         val status: PipelineRunLog.Status,
         val patchVersion: String,
         val matchCount: Int?,
@@ -70,6 +85,7 @@ class PipelineController(
     ) {
         companion object {
             fun from(log: PipelineRunLog) = RunSummary(
+                targetDate = log.targetDate.toString(),
                 status = log.status,
                 patchVersion = log.patchVersion,
                 matchCount = log.matchCount,

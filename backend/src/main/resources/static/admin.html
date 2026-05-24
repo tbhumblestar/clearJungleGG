@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JungleClear Admin</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f1923;
+            color: #c7d5e0;
+            min-height: 100vh;
+        }
+
+        /* Layout */
+        .header {
+            background: #1b2838;
+            border-bottom: 1px solid #2a3f5f;
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .header h1 { font-size: 18px; color: #10B981; }
+        .header button {
+            background: none;
+            border: 1px solid #4a5568;
+            color: #a0aec0;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .header button:hover { border-color: #e53e3e; color: #e53e3e; }
+        .container { max-width: 800px; margin: 0 auto; padding: 24px; }
+
+        /* Auth overlay */
+        .auth-overlay {
+            position: fixed; inset: 0;
+            background: #0f1923;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+        .auth-box {
+            background: #1b2838;
+            border: 1px solid #2a3f5f;
+            border-radius: 8px;
+            padding: 32px;
+            width: 360px;
+            text-align: center;
+        }
+        .auth-box h2 { color: #10B981; margin-bottom: 24px; font-size: 20px; }
+        .auth-box input {
+            width: 100%;
+            padding: 10px 12px;
+            background: #0f1923;
+            border: 1px solid #2a3f5f;
+            border-radius: 4px;
+            color: #c7d5e0;
+            font-size: 14px;
+            margin-bottom: 16px;
+        }
+        .auth-box input:focus { outline: none; border-color: #10B981; }
+
+        /* Card */
+        .card {
+            background: #1b2838;
+            border: 1px solid #2a3f5f;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 16px;
+        }
+        .card h3 {
+            font-size: 15px;
+            color: #10B981;
+            margin-bottom: 16px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #2a3f5f;
+        }
+
+        /* Form elements */
+        input[type="text"], input[type="date"], input[type="number"] {
+            padding: 8px 12px;
+            background: #0f1923;
+            border: 1px solid #2a3f5f;
+            border-radius: 4px;
+            color: #c7d5e0;
+            font-size: 14px;
+        }
+        input:focus { outline: none; border-color: #10B981; }
+
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.15s;
+        }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-primary { background: #10B981; color: #fff; }
+        .btn-primary:hover:not(:disabled) { background: #0DA573; }
+        .btn-danger { background: #e53e3e; color: #fff; }
+        .btn-danger:hover:not(:disabled) { background: #c53030; }
+        .btn-secondary { background: #2d3748; color: #c7d5e0; }
+        .btn-secondary:hover:not(:disabled) { background: #4a5568; }
+
+        .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+        /* Status badge */
+        .badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .badge-success { background: #10B98133; color: #10B981; }
+        .badge-running { background: #ecc94b33; color: #ecc94b; }
+        .badge-failed { background: #e53e3e33; color: #e53e3e; }
+        .badge-none { background: #4a556833; color: #a0aec0; }
+
+        /* Result area */
+        .result {
+            margin-top: 12px;
+            padding: 12px;
+            background: #0f1923;
+            border-radius: 4px;
+            font-size: 13px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-all;
+            display: none;
+        }
+
+        /* Info row */
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 0;
+            font-size: 13px;
+            border-bottom: 1px solid #2a3f5f22;
+        }
+        .info-row:last-child { border-bottom: none; }
+        .info-label { color: #a0aec0; }
+        .info-value { color: #c7d5e0; font-weight: 500; }
+
+        .error { color: #e53e3e; }
+        .success { color: #10B981; }
+
+        /* Calendar */
+        .cal-nav {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+        .cal-nav span { font-size: 15px; font-weight: 600; }
+        .cal-nav button {
+            background: #2d3748;
+            border: none;
+            color: #c7d5e0;
+            width: 32px;
+            height: 32px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .cal-nav button:hover { background: #4a5568; }
+        .cal-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 4px;
+        }
+        .cal-header {
+            text-align: center;
+            font-size: 11px;
+            color: #a0aec0;
+            padding: 4px 0;
+        }
+        .cal-day {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: outline 0.1s;
+            position: relative;
+        }
+        .cal-day:hover { outline: 1px solid #c7d5e0; }
+        .cal-day.empty { cursor: default; }
+        .cal-day.empty:hover { outline: none; }
+        .cal-day.future { background: #1a2332; color: #4a5568; cursor: default; }
+        .cal-day.future:hover { outline: none; }
+        .cal-day.status-success { background: #10B98133; color: #10B981; font-weight: 600; }
+        .cal-day.status-failed { background: #e53e3e33; color: #e53e3e; font-weight: 600; }
+        .cal-day.status-running { background: #ecc94b33; color: #ecc94b; font-weight: 600; }
+        .cal-day.status-none { background: #2d374866; color: #718096; }
+        .cal-day.status-loading { background: #2d374844; color: #4a5568; }
+        .cal-day.selected { outline: 2px solid #10B981; }
+        .cal-detail {
+            margin-top: 12px;
+            padding: 12px;
+            background: #0f1923;
+            border-radius: 4px;
+            font-size: 13px;
+            line-height: 1.6;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Auth Screen -->
+<div class="auth-overlay" id="authOverlay">
+    <div class="auth-box">
+        <h2>JungleClear Admin</h2>
+        <input type="password" id="keyInput" placeholder="Admin Key 입력" autofocus>
+        <button class="btn btn-primary" style="width:100%" onclick="login()">로그인</button>
+        <div id="authError" class="error" style="margin-top:12px; font-size:13px"></div>
+    </div>
+</div>
+
+<!-- Main Content -->
+<div id="mainContent" style="display:none">
+    <div class="header">
+        <h1>JungleClear Admin</h1>
+        <button onclick="logout()">로그아웃</button>
+    </div>
+
+    <div class="container">
+
+        <!-- 1. Pipeline Status Calendar -->
+        <div class="card">
+            <h3>파이프라인 상태 조회</h3>
+            <div class="cal-nav">
+                <button onclick="changeMonth(-1)">&lt;</button>
+                <span id="calTitle"></span>
+                <button onclick="changeMonth(1)">&gt;</button>
+            </div>
+            <div class="cal-grid" id="calGrid"></div>
+            <div class="cal-detail" id="calDetail"></div>
+        </div>
+
+        <!-- 2. Pipeline Run -->
+        <div class="card">
+            <h3>파이프라인 수동 실행</h3>
+            <div class="row">
+                <input type="date" id="runDate">
+                <button class="btn btn-danger" id="runBtn" onclick="runPipeline()">실행</button>
+            </div>
+            <div class="result" id="runResult"></div>
+            <div id="runHistory" style="margin-top:16px"></div>
+        </div>
+
+        <!-- 3. Riot API Key -->
+        <div class="card">
+            <h3>Riot API 키 관리</h3>
+            <div style="margin-bottom:12px">
+                <button class="btn btn-secondary" onclick="validateKey()">현재 키 검증</button>
+            </div>
+            <div class="result" id="validateResult"></div>
+            <div class="row" style="margin-top:12px">
+                <input type="text" id="newApiKey" placeholder="새 API 키 입력" style="flex:1">
+                <button class="btn btn-danger" onclick="replaceKey()">키 교체</button>
+            </div>
+            <div class="result" id="replaceResult"></div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    const API_BASE = '';
+
+    function getKey() { return sessionStorage.getItem('adminKey'); }
+
+    function headers() {
+        return { 'X-Admin-Key': getKey(), 'Content-Type': 'application/json' };
+    }
+
+    function show(id, html, isError) {
+        const el = document.getElementById(id);
+        el.style.display = 'block';
+        el.innerHTML = html;
+        el.className = 'result' + (isError ? ' error' : '');
+    }
+
+    // Auth
+    async function login() {
+        const key = document.getElementById('keyInput').value.trim();
+        if (!key) return;
+
+        try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/riot-key/validate`, {
+                headers: { 'X-Admin-Key': key }
+            });
+            if (res.status === 403) {
+                document.getElementById('authError').textContent = 'Admin Key가 올바르지 않습니다.';
+                return;
+            }
+            sessionStorage.setItem('adminKey', key);
+            document.getElementById('authOverlay').style.display = 'none';
+            document.getElementById('mainContent').style.display = 'block';
+            initDates();
+            initCalendar();
+            loadRunHistory();
+        } catch (e) {
+            document.getElementById('authError').textContent = '서버에 연결할 수 없습니다.';
+        }
+    }
+
+    document.getElementById('keyInput').addEventListener('keydown', e => {
+        if (e.key === 'Enter') login();
+    });
+
+    function logout() {
+        sessionStorage.removeItem('adminKey');
+        location.reload();
+    }
+
+    function initDates() {
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('runDate').value = today;
+    }
+
+    // Auto-login
+    if (getKey()) {
+        document.getElementById('authOverlay').style.display = 'none';
+        document.getElementById('mainContent').style.display = 'block';
+        initDates();
+        initCalendar();
+        loadRunHistory();
+    }
+
+    // Calendar
+    let calYear, calMonth;
+    const statusCache = {};
+
+    function initCalendar() {
+        const now = new Date();
+        calYear = now.getFullYear();
+        calMonth = now.getMonth();
+        renderCalendar();
+    }
+
+    function changeMonth(delta) {
+        calMonth += delta;
+        if (calMonth < 0) { calMonth = 11; calYear--; }
+        if (calMonth > 11) { calMonth = 0; calYear++; }
+        renderCalendar();
+    }
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+
+    async function renderCalendar() {
+        const title = `${calYear}년 ${calMonth + 1}월`;
+        document.getElementById('calTitle').textContent = title;
+        document.getElementById('calDetail').style.display = 'none';
+
+        const grid = document.getElementById('calGrid');
+        const days = ['일', '월', '화', '수', '목', '금', '토'];
+        let html = days.map(d => `<div class="cal-header">${d}</div>`).join('');
+
+        const firstDay = new Date(calYear, calMonth, 1).getDay();
+        const lastDate = new Date(calYear, calMonth + 1, 0).getDate();
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        for (let i = 0; i < firstDay; i++) {
+            html += '<div class="cal-day empty"></div>';
+        }
+
+        for (let d = 1; d <= lastDate; d++) {
+            const dateStr = `${calYear}-${pad(calMonth + 1)}-${pad(d)}`;
+            const dateObj = new Date(calYear, calMonth, d);
+            const isFuture = dateObj > today;
+
+            if (isFuture) {
+                html += `<div class="cal-day future">${d}</div>`;
+            } else {
+                html += `<div class="cal-day status-loading" id="cal-${dateStr}" onclick="selectDay('${dateStr}')">${d}</div>`;
+            }
+        }
+
+        grid.innerHTML = html;
+        loadMonthStatuses();
+    }
+
+    async function loadMonthStatuses() {
+        const lastDate = new Date(calYear, calMonth + 1, 0).getDate();
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const fetches = [];
+        for (let d = 1; d <= lastDate; d++) {
+            const dateObj = new Date(calYear, calMonth, d);
+            if (dateObj > today) continue;
+            const dateStr = `${calYear}-${pad(calMonth + 1)}-${pad(d)}`;
+            fetches.push(fetchDayStatus(dateStr));
+        }
+        await Promise.all(fetches);
+    }
+
+    async function fetchDayStatus(dateStr) {
+        try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/pipeline/status?date=${dateStr}`, { headers: headers() });
+            const data = await res.json();
+            statusCache[dateStr] = data;
+
+            const el = document.getElementById(`cal-${dateStr}`);
+            if (!el) return;
+            el.classList.remove('status-loading');
+
+            if (!data.latestRun) {
+                el.classList.add('status-none');
+            } else if (data.latestRun.status === 'SUCCESS') {
+                el.classList.add('status-success');
+            } else if (data.latestRun.status === 'RUNNING') {
+                el.classList.add('status-running');
+            } else {
+                el.classList.add('status-failed');
+            }
+        } catch (e) {
+            const el = document.getElementById(`cal-${dateStr}`);
+            if (el) { el.classList.remove('status-loading'); el.classList.add('status-none'); }
+        }
+    }
+
+    function selectDay(dateStr) {
+        document.querySelectorAll('.cal-day.selected').forEach(el => el.classList.remove('selected'));
+        const el = document.getElementById(`cal-${dateStr}`);
+        if (el) el.classList.add('selected');
+
+        const detail = document.getElementById('calDetail');
+        const data = statusCache[dateStr];
+        if (!data) { detail.style.display = 'none'; return; }
+
+        let html = `<strong>${dateStr}</strong>`;
+        if (!data.latestRun) {
+            html += ` <span class="badge badge-none">실행 기록 없음</span>`;
+        } else {
+            const r = data.latestRun;
+            const badgeClass = r.status === 'SUCCESS' ? 'badge-success' : r.status === 'RUNNING' ? 'badge-running' : 'badge-failed';
+            html += ` <span class="badge ${badgeClass}">${r.status}</span>`;
+            html += `<div style="margin-top:8px">총 실행 횟수: ${data.totalRuns}회</div>`;
+            html += `<div style="margin-top:4px">`;
+            html += `<div class="info-row"><span class="info-label">패치</span><span class="info-value">${r.patchVersion}</span></div>`;
+            html += `<div class="info-row"><span class="info-label">매치 수</span><span class="info-value">${r.matchCount ?? '-'}</span></div>`;
+            html += `<div class="info-row"><span class="info-label">클리어 기록</span><span class="info-value">${r.clearRecordCount ?? '-'}</span></div>`;
+            html += `<div class="info-row"><span class="info-label">유저 풀</span><span class="info-value">${r.userPoolSize ?? '-'}</span></div>`;
+            html += `<div class="info-row"><span class="info-label">시작</span><span class="info-value">${r.startedAt}</span></div>`;
+            html += `<div class="info-row"><span class="info-label">종료</span><span class="info-value">${r.finishedAt ?? '-'}</span></div>`;
+            if (r.errorMessage) {
+                html += `<div class="info-row"><span class="info-label">에러</span><span class="info-value error">${r.errorMessage}</span></div>`;
+            }
+            html += `</div>`;
+        }
+        detail.innerHTML = html;
+        detail.style.display = 'block';
+    }
+
+    // Pipeline Run
+    async function runPipeline() {
+        const date = document.getElementById('runDate').value;
+        if (!date) return;
+        if (!confirm(`${date} 파이프라인을 실행합니다. 약 60분 소요됩니다. 계속하시겠습니까?`)) return;
+
+        const btn = document.getElementById('runBtn');
+        btn.disabled = true;
+        btn.textContent = '실행 중...';
+
+        const url = `${API_BASE}/api/v1/admin/pipeline/run?date=${date}`;
+
+        show('runResult', '파이프라인 실행 중... (약 60분 소요)');
+        try {
+            const res = await fetch(url, { method: 'POST', headers: headers() });
+            if (!res.ok) {
+                const text = await res.text();
+                show('runResult', `실행 실패 (${res.status}): ${text}`, true);
+                return;
+            }
+            const data = await res.json();
+            show('runResult', `<span class="success">실행 완료</span>\n${JSON.stringify(data, null, 2)}`);
+            loadRunHistory();
+            renderCalendar();
+        } catch (e) {
+            show('runResult', `요청 실패: ${e.message}`, true);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '실행';
+        }
+    }
+
+    // Run History
+    async function loadRunHistory() {
+        const container = document.getElementById('runHistory');
+        try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/pipeline/runs`, { headers: headers() });
+            const runs = await res.json();
+            if (runs.length === 0) {
+                container.innerHTML = '';
+                return;
+            }
+
+            let html = '<div style="font-size:13px; color:#a0aec0; margin-bottom:8px">실행 이력</div>';
+            html += '<div style="background:#0f1923; border-radius:4px; padding:8px">';
+            for (const r of runs) {
+                const badgeClass = r.status === 'SUCCESS' ? 'badge-success' : r.status === 'RUNNING' ? 'badge-running' : 'badge-failed';
+                const time = r.startedAt.replace('T', ' ').substring(0, 19);
+                html += `<div style="display:flex; align-items:center; gap:8px; padding:6px 4px; border-bottom:1px solid #2a3f5f22; font-size:13px">`;
+                html += `<span class="badge ${badgeClass}" style="min-width:64px; text-align:center">${r.status}</span>`;
+                html += `<span style="color:#c7d5e0; min-width:90px">${r.targetDate}</span>`;
+                html += `<span style="color:#718096">${time}</span>`;
+                html += `<span style="color:#718096; margin-left:auto">${r.matchCount ?? '-'} matches</span>`;
+                html += `</div>`;
+            }
+            html += '</div>';
+            container.innerHTML = html;
+        } catch (e) {
+            container.innerHTML = '';
+        }
+    }
+
+    // Validate Key
+    async function validateKey() {
+        show('validateResult', '검증 중...');
+        try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/riot-key/validate`, { headers: headers() });
+            if (res.status === 403) {
+                show('validateResult', '인증 실패 (403). 다시 로그인해주세요.', true);
+                return;
+            }
+            const data = await res.json();
+            const cls = data.valid ? 'success' : 'error';
+            show('validateResult',
+                `<span class="${cls}">${data.valid ? '유효' : '무효'}</span> — ${data.message}\n키: ${data.keyPrefix}`);
+        } catch (e) {
+            show('validateResult', `요청 실패: ${e.message}`, true);
+        }
+    }
+
+    // Replace Key
+    async function replaceKey() {
+        const newKey = document.getElementById('newApiKey').value.trim();
+        if (!newKey) return;
+        if (!confirm('Riot API 키를 교체합니다. 계속하시겠습니까?')) return;
+
+        show('replaceResult', '교체 중...');
+        try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/riot-key`, {
+                method: 'POST',
+                headers: headers(),
+                body: JSON.stringify({ apiKey: newKey })
+            });
+            if (res.status === 403) {
+                show('replaceResult', '인증 실패 (403). 다시 로그인해주세요.', true);
+                return;
+            }
+            const data = await res.json();
+            const cls = data.success ? 'success' : 'error';
+            show('replaceResult',
+                `<span class="${cls}">${data.message}</span>\n${data.oldKeyPrefix} → ${data.newKeyPrefix}`);
+            document.getElementById('newApiKey').value = '';
+        } catch (e) {
+            show('replaceResult', `요청 실패: ${e.message}`, true);
+        }
+    }
+</script>
+</body>
+</html>

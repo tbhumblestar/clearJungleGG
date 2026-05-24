@@ -16,8 +16,7 @@ class AdminKeyFilter(
 ) : WebFilter {
 
     private val protectedPrefixes = listOf(
-        "/api/v1/admin/",
-        "/api/v1/pipeline/run"
+        "/api/v1/admin/"
     )
 
     override fun filter(exchange: ServerWebExchange, chain: WebFilterChain): Mono<Void> {
