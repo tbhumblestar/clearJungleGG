@@ -31,6 +31,10 @@ class PipelineJobManager(
             throw QueueFullException("대기 큐가 가득 찼습니다 (최대 ${MAX_QUEUE_SIZE}개)")
         }
 
+        if (currentJob.get()?.targetDate == targetDate || queue.any { it.targetDate == targetDate }) {
+            throw DuplicateDateException("$targetDate 는 이미 실행 중이거나 대기 중입니다")
+        }
+
         val job = PipelineJob(
             jobId = UUID.randomUUID().toString().take(8),
             targetDate = targetDate
@@ -59,6 +63,10 @@ class PipelineJobManager(
         }
     }
 
+    fun addLog(message: String) {
+        currentJob.get()?.lastLog = message
+    }
+
     private fun startJob(job: PipelineJob) {
         job.status = JobStatus.RUNNING
         job.startedAt = Instant.now()
@@ -66,9 +74,11 @@ class PipelineJobManager(
 
         scope.launch {
             try {
-                pipeline.execute(job.targetDate, onProgress = { step, name, msg ->
-                    updateProgress(step, name, msg)
-                })
+                pipeline.execute(
+                    job.targetDate,
+                    onProgress = { step, name, msg -> updateProgress(step, name, msg) },
+                    onLog = { msg -> addLog(msg) }
+                )
                 job.status = JobStatus.SUCCESS
             } catch (e: Exception) {
                 job.status = JobStatus.FAILED
@@ -92,6 +102,7 @@ class PipelineJobManager(
     }
 
     class QueueFullException(message: String) : RuntimeException(message)
+    class DuplicateDateException(message: String) : RuntimeException(message)
 }
 
 enum class JobStatus { QUEUED, RUNNING, SUCCESS, FAILED }
@@ -103,6 +114,7 @@ class PipelineJob(
     var currentStep: Int? = null,
     var stepName: String? = null,
     var progress: String? = null,
+    var lastLog: String? = null,
     val createdAt: Instant = Instant.now(),
     var startedAt: Instant? = Instant.now(),
     var finishedAt: Instant? = null

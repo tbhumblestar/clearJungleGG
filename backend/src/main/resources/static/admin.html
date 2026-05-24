@@ -164,6 +164,28 @@
         .progress-step.active { color: #ecc94b; font-weight: 600; }
         .progress-step.done { color: #10B981; }
         .step-icon { width: 20px; text-align: center; }
+        .cal-day .patch { font-size: 8px; opacity: 0.7; margin-top: 1px; }
+
+        /* Queue */
+        .queue-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 8px;
+            font-size: 13px;
+            border-bottom: 1px solid #2a3f5f22;
+        }
+        .queue-item:last-child { border-bottom: none; }
+
+        .last-log {
+            margin-top: 10px;
+            padding: 8px 12px;
+            background: #1a2332;
+            border-left: 3px solid #10B981;
+            border-radius: 0 4px 4px 0;
+            font-size: 13px;
+            color: #a0aec0;
+        }
 
         /* Info row */
         .info-row {
@@ -213,6 +235,7 @@
         .cal-day {
             aspect-ratio: 1;
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
             border-radius: 4px;
@@ -290,7 +313,9 @@
                     <span class="job-id" id="progressJobId"></span>
                 </div>
                 <div class="progress-steps" id="progressSteps"></div>
+                <div class="last-log" id="lastLog" style="display:none"></div>
             </div>
+            <div id="jobQueue" style="margin-top:12px"></div>
             <div id="runHistory" style="margin-top:16px"></div>
         </div>
 
@@ -464,6 +489,12 @@
             } else {
                 el.classList.add('status-failed');
             }
+            if (data.latestRun?.patchVersion) {
+                const patchEl = document.createElement('span');
+                patchEl.className = 'patch';
+                patchEl.textContent = data.latestRun.patchVersion;
+                el.appendChild(patchEl);
+            }
         } catch (e) {
             const el = document.getElementById(`cal-${dateStr}`);
             if (el) { el.classList.remove('status-loading'); el.classList.add('status-none'); }
@@ -512,9 +543,6 @@
         if (!date) return;
         if (!confirm(`${date} 파이프라인을 실행합니다. 계속하시겠습니까?`)) return;
 
-        const btn = document.getElementById('runBtn');
-        btn.disabled = true;
-
         const url = `${API_BASE}/api/v1/admin/pipeline/run?date=${date}`;
 
         try {
@@ -522,18 +550,15 @@
             if (!res.ok) {
                 const text = await res.text();
                 show('runResult', `실행 실패 (${res.status}): ${text}`, true);
-                btn.disabled = false;
                 return;
             }
             const data = await res.json();
-            document.getElementById('runResult').style.display = 'none';
             show('runResult', data.status === 'QUEUED'
-                ? `큐에 등록됨 (Job: ${data.jobId})`
-                : `실행 시작 (Job: ${data.jobId})`);
+                ? `큐에 등록됨 (Job: ${data.jobId}, ${data.targetDate})`
+                : `실행 시작 (Job: ${data.jobId}, ${data.targetDate})`);
             startPolling();
         } catch (e) {
             show('runResult', `요청 실패: ${e.message}`, true);
-            btn.disabled = false;
         }
     }
 
@@ -561,9 +586,26 @@
                 return;
             }
             renderProgress(job);
+            loadQueue();
         } catch (e) {
             // keep polling
         }
+    }
+
+    async function loadQueue() {
+        const container = document.getElementById('jobQueue');
+        try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/pipeline/job/queue`, { headers: headers() });
+            const jobs = await res.json();
+            if (jobs.length === 0) { container.innerHTML = ''; return; }
+            let html = '<div style="font-size:13px; color:#a0aec0; margin-bottom:6px">대기 큐</div>';
+            html += '<div style="background:#0f1923; border-radius:4px; padding:4px 8px">';
+            for (const j of jobs) {
+                html += `<div class="queue-item"><span class="badge badge-queued">QUEUED</span><span>${j.targetDate}</span><span style="color:#718096">${j.jobId}</span></div>`;
+            }
+            html += '</div>';
+            container.innerHTML = html;
+        } catch (e) { container.innerHTML = ''; }
     }
 
     function renderProgress(job) {
@@ -588,16 +630,21 @@
         }
         stepsEl.innerHTML = html;
 
+        const logEl = document.getElementById('lastLog');
+        if (job.lastLog) {
+            logEl.textContent = job.lastLog;
+            logEl.style.display = 'block';
+        } else {
+            logEl.style.display = 'none';
+        }
+
         document.getElementById('runBtn').disabled = true;
     }
 
     function stopPolling(job) {
         if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-        const btn = document.getElementById('runBtn');
-        btn.disabled = false;
 
         if (job) {
-            const box = document.getElementById('progressBox');
             const statusBadge = document.getElementById('progressStatus');
             if (job.status === 'SUCCESS') {
                 statusBadge.textContent = 'SUCCESS';
@@ -616,8 +663,24 @@
         } else {
             document.getElementById('progressBox').style.display = 'none';
         }
+        document.getElementById('jobQueue').innerHTML = '';
         loadRunHistory();
         renderCalendar();
+
+        // 큐에 다음 작업이 있으면 다시 폴링 시작
+        setTimeout(async () => {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/admin/pipeline/job/current`, { headers: headers() });
+                const text = await res.text();
+                if (text && text !== 'null') {
+                    const next = JSON.parse(text);
+                    if (next.status === 'RUNNING' || next.status === 'QUEUED') {
+                        renderProgress(next);
+                        startPolling();
+                    }
+                }
+            } catch (e) {}
+        }, 2000);
     }
 
     // Check for running job on page load

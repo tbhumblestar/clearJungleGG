@@ -38,24 +38,29 @@ class MatchCollectionPipeline(
     suspend fun execute(
         targetDate: LocalDate,
         userLimit: Int? = null,
-        onProgress: ((step: Int, stepName: String, message: String) -> Unit)? = null
+        onProgress: ((step: Int, stepName: String, message: String) -> Unit)? = null,
+        onLog: ((message: String) -> Unit)? = null
     ): PipelineResult {
         fun progress(step: Int, name: String, msg: String) { onProgress?.invoke(step, name, msg) }
+        fun logMsg(msg: String) { onLog?.invoke(msg) }
 
         val pipelineStart = System.currentTimeMillis()
         log.info("========================================")
         log.info("  Pipeline started for $targetDate")
         log.info("========================================")
+        logMsg("🚀 파이프라인 시작 — $targetDate")
         discordNotifier.send("🚀 **파이프라인 시작** — $targetDate")
 
         // Step 0: 챔피언 동기화
         var stepStart = System.currentTimeMillis()
         log.info("[Step0:챔피언 동기화] 시작...")
+        logMsg("🔄 [Step0] 챔피언 동기화 시작...")
         discordNotifier.send("🔄 [Step0] 챔피언 동기화 시작...")
         progress(0, "챔피언 동기화", "시작...")
         val syncResult = championSyncService.sync()
         val patchVersion = syncResult.patchVersion
         log.info("[Step0:챔피언 동기화] 완료 — ${elapsedSec(stepStart)}초 소요")
+        logMsg("✅ [Step0] 챔피언 동기화 완료 — ${syncResult.total}개 (패치 $patchVersion), ${elapsedSec(stepStart)}초")
         discordNotifier.send("✅ [Step0] 챔피언 동기화 완료 — ${syncResult.total}개 (패치 $patchVersion), ${elapsedSec(stepStart)}초")
         progress(0, "챔피언 동기화", "완료 — ${syncResult.total}개 (패치 $patchVersion)")
 
@@ -71,6 +76,7 @@ class MatchCollectionPipeline(
             // Step 1: 유저 풀 수집
             stepStart = System.currentTimeMillis()
             log.info("[Step1:유저 풀 수집] 시작...")
+            logMsg("🔄 [Step1] 유저 풀 수집 시작...")
             discordNotifier.send("🔄 [Step1] 유저 풀 수집 시작...")
             progress(1, "유저 풀 수집", "시작...")
             val fullUserPool = userPoolCollector.collect()
@@ -78,12 +84,14 @@ class MatchCollectionPipeline(
             if (userLimit != null) log.info("[Step1:유저 풀 수집] limit=$userLimit 적용 (전체 ${fullUserPool.size}명 중 ${userPool.size}명)")
             val puuidToTier = userPool.associate { it.puuid to it.tier }
             log.info("[Step1:유저 풀 수집] 완료 — ${elapsedSec(stepStart)}초 소요")
+            logMsg("✅ [Step1] 유저 풀 수집 완료 — ${userPool.size}명, ${elapsedSec(stepStart)}초")
             discordNotifier.send("✅ [Step1] 유저 풀 수집 완료 — ${userPool.size}명, ${elapsedSec(stepStart)}초")
             progress(1, "유저 풀 수집", "완료 — ${userPool.size}명")
 
             // Step 2: 매치 ID 수집
             stepStart = System.currentTimeMillis()
             log.info("[Step2:매치 ID 수집] 시작 — ${userPool.size}명 대상")
+            logMsg("🔄 [Step2] 매치 ID 수집 시작 — ${userPool.size}명 대상")
             discordNotifier.send("🔄 [Step2] 매치 ID 수집 시작 — ${userPool.size}명 대상")
             progress(2, "매치 ID 수집", "시작 — ${userPool.size}명 대상")
             val kst = ZoneId.of("Asia/Seoul")
@@ -91,36 +99,43 @@ class MatchCollectionPipeline(
             val endOfDay = targetDate.plusDays(1).atStartOfDay(kst).toEpochSecond() - 1
             val matchIds = matchIdCollector.collect(userPool.map { it.puuid }, startOfDay, endOfDay)
             log.info("[Step2:매치 ID 수집] 완료 — ${elapsedSec(stepStart)}초 소요, 신규 ${matchIds.size}경기")
+            logMsg("✅ [Step2] 매치 ID 수집 완료 — 신규 ${matchIds.size}경기, ${elapsedMin(stepStart)}")
             discordNotifier.send("✅ [Step2] 매치 ID 수집 완료 — 신규 ${matchIds.size}경기, ${elapsedMin(stepStart)}")
             progress(2, "매치 ID 수집", "완료 — 신규 ${matchIds.size}경기")
 
             // Step 3: 매치 상세 처리
             stepStart = System.currentTimeMillis()
             log.info("[Step3:매치 상세 처리] 시작 — ${matchIds.size}경기 대상")
+            logMsg("🔄 [Step3] 매치 상세 처리 시작 — ${matchIds.size}경기 대상")
             discordNotifier.send("🔄 [Step3] 매치 상세 처리 시작 — ${matchIds.size}경기 대상")
             progress(3, "매치 상세 처리", "시작 — ${matchIds.size}경기 대상")
             val processResult = matchDetailProcessor.process(matchIds, puuidToTier, championKeyToIdMap, championNameNormalizer)
             log.info("[Step3:매치 상세 처리] 완료 — ${elapsedSec(stepStart)}초 소요")
+            logMsg("✅ [Step3] 매치 상세 처리 완료 — 저장 ${processResult.savedCount}건, 리메이크 ${processResult.skippedRemake}, ${elapsedMin(stepStart)}")
             discordNotifier.send("✅ [Step3] 매치 상세 처리 완료 — 저장 ${processResult.savedCount}건, 리메이크 ${processResult.skippedRemake}, ${elapsedMin(stepStart)}")
             progress(3, "매치 상세 처리", "완료 — 저장 ${processResult.savedCount}건")
 
             // Step 4: 타임라인 분석
             stepStart = System.currentTimeMillis()
             log.info("[Step4:타임라인 분석] 시작 — ${processResult.junglersByMatch.size}경기 대상")
+            logMsg("🔄 [Step4] 타임라인 분석 시작 — ${processResult.junglersByMatch.size}경기 대상")
             discordNotifier.send("🔄 [Step4] 타임라인 분석 시작 — ${processResult.junglersByMatch.size}경기 대상")
             progress(4, "타임라인 분석", "시작 — ${processResult.junglersByMatch.size}경기 대상")
             val timelineResult = timelineAnalyzer.analyze(processResult.junglersByMatch)
             log.info("[Step4:타임라인 분석] 완료 — ${elapsedSec(stepStart)}초 소요")
+            logMsg("✅ [Step4] 타임라인 분석 완료 — 클리어 기록 ${timelineResult.clearRecordsCreated}건, ${elapsedMin(stepStart)}")
             discordNotifier.send("✅ [Step4] 타임라인 분석 완료 — 클리어 기록 ${timelineResult.clearRecordsCreated}건, ${elapsedMin(stepStart)}")
             progress(4, "타임라인 분석", "완료 — 클리어 기록 ${timelineResult.clearRecordsCreated}건")
 
             // Step 5: 통계 집계
             stepStart = System.currentTimeMillis()
             log.info("[Step5:통계 집계] 시작...")
+            logMsg("🔄 [Step5] 통계 집계 시작...")
             discordNotifier.send("🔄 [Step5] 통계 집계 시작...")
             progress(5, "통계 집계", "시작...")
             val statsResult = statsAggregator.aggregate()
             log.info("[Step5:통계 집계] 완료 — ${elapsedSec(stepStart)}초 소요")
+            logMsg("✅ [Step5] 통계 집계 완료 — 통계 ${statsResult.statsCount}, 상성 ${statsResult.matchupCount}, 클리어 ${statsResult.clearStatsCount}, ${elapsedMin(stepStart)}")
             discordNotifier.send("✅ [Step5] 통계 집계 완료 — 통계 ${statsResult.statsCount}, 상성 ${statsResult.matchupCount}, 클리어 ${statsResult.clearStatsCount}, ${elapsedMin(stepStart)}")
             progress(5, "통계 집계", "완료 — 통계 ${statsResult.statsCount}, 상성 ${statsResult.matchupCount}")
 
@@ -143,6 +158,7 @@ class MatchCollectionPipeline(
                 pipelineRunLogJpaService.save(runLog)
             }
 
+            logMsg("🎉 파이프라인 완료 — $targetDate (패치 $patchVersion), 총 ${totalElapsed / 60}분 ${totalElapsed % 60}초")
             discordNotifier.send(
                 "🎉 **파이프라인 완료** — $targetDate (패치 $patchVersion)\n" +
                 "• 매치: ${processResult.savedCount}건 / 클리어: ${timelineResult.clearRecordsCreated}건\n" +
@@ -165,6 +181,7 @@ class MatchCollectionPipeline(
                 runLog.finishedAt = Instant.now()
                 pipelineRunLogJpaService.save(runLog)
             }
+            logMsg("❌ 파이프라인 실패 — ${e.message?.take(200)}")
             discordNotifier.send(
                 "❌ **파이프라인 실패** — $targetDate (패치 $patchVersion)\n" +
                 "• 에러: ${e.message?.take(200)}"

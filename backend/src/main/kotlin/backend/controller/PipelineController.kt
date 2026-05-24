@@ -36,6 +36,8 @@ class PipelineController(
             return JobResponse.from(job)
         } catch (e: PipelineJobManager.QueueFullException) {
             throw ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, e.message)
+        } catch (e: PipelineJobManager.DuplicateDateException) {
+            throw ResponseStatusException(HttpStatus.CONFLICT, e.message)
         }
     }
 
@@ -92,6 +94,7 @@ class PipelineController(
         val currentStep: Int?,
         val stepName: String?,
         val progress: String?,
+        val lastLog: String?,
         val createdAt: String,
         val startedAt: String?,
         val finishedAt: String?
@@ -104,6 +107,7 @@ class PipelineController(
                 currentStep = job.currentStep,
                 stepName = job.stepName,
                 progress = job.progress,
+                lastLog = job.lastLog,
                 createdAt = job.createdAt.toString(),
                 startedAt = job.startedAt?.toString(),
                 finishedAt = job.finishedAt?.toString()
