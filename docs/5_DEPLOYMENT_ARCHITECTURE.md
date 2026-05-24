@@ -78,18 +78,23 @@ EC2 보안 그룹의 인바운드 포트를 열지 않기 위해 **Self-Hosted R
 * `main` 브랜치 Push 시 `backend/**` 경로 변경이 있을 때 자동 실행
 * `workflow_dispatch`로 수동 트리거 가능
 
-**파이프라인 흐름:**
+**동작 원리:**
+
+Self-Hosted Runner는 EC2 내부에서 GitHub 쪽으로 **HTTPS 아웃바운드 연결을 유지**하면서 새 job이 할당되기를 대기한다. GitHub이 EC2로 접속하는 것이 아니라, EC2가 GitHub에 연결을 걸어두는 방식이므로 **EC2 인바운드 포트를 열 필요가 없다.**
+
 ```
-[GitHub Push] → [Job 1: Build (GitHub-hosted runner)]
-                    ├─ Checkout 코드
-                    ├─ Java 25 설정
-                    ├─ ./gradlew bootJar
-                    └─ JAR 아티팩트 업로드
-               → [Job 2: Deploy (Self-hosted runner on EC2)]
-                    ├─ 아티팩트 다운로드
-                    ├─ systemctl stop jungleclear
-                    ├─ JAR 파일 교체 (app.jar)
-                    └─ systemctl start jungleclear
+1. 개발자가 main 브랜치에 Push
+2. GitHub Actions가 Build job 실행 (GitHub이 제공하는 ubuntu 서버)
+   ├─ 코드 Checkout
+   ├─ Java 25 설정
+   ├─ ./gradlew bootJar (빌드)
+   └─ JAR 아티팩트를 GitHub에 업로드
+3. Build 완료 → Deploy job이 큐에 등록
+4. EC2의 Self-Hosted Runner가 HTTPS 롱커넥션으로 이를 감지
+5. Runner가 JAR 아티팩트를 GitHub에서 다운로드
+6. Discord "배포 시작" 알림 전송
+7. systemctl stop → JAR 교체 → systemctl start
+8. Discord "배포 완료" 알림 전송
 ```
 
 **배포 전략:** t2.micro(1GB RAM)의 메모리 제약으로 무중단 배포 불가. **다운타임 허용 방식** (서비스 중지 → 교체 → 시작, 약 10~20초).
@@ -98,5 +103,7 @@ EC2 보안 그룹의 인바운드 포트를 열지 않기 위해 **Self-Hosted R
 * 설치 위치: `/opt/actions-runner`
 * 서비스: `actions.runner.tbhumblestar-clearJungleGG.jungleclear-ec2.service` (systemd)
 * EC2 재부팅 시 자동 시작
+
+**알림:** 배포 시작/완료/실패 시 Discord Webhook으로 알림 전송. Webhook URL은 GitHub Secrets(`DISCORD_DEPLOY_WEBHOOK_URL`)에 저장.
 
 **워크플로우 파일:** `.github/workflows/deploy-backend.yml`
