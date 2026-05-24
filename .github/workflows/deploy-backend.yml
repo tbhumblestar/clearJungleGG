@@ -32,6 +32,12 @@ jobs:
     needs: build
     runs-on: self-hosted
     steps:
+      - name: Discord — 배포 시작
+        run: |
+          curl -s -X POST "${{ secrets.DISCORD_WEBHOOK_URL }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"content\": \"🔧 **배포 시작** — \`${{ github.event.head_commit.message }}\`\"}"
+
       - uses: actions/download-artifact@v4
         with:
           name: backend-jar
@@ -47,3 +53,17 @@ jobs:
           sudo systemctl start jungleclear
           sleep 10
           sudo systemctl is-active jungleclear
+
+      - name: Discord — 배포 완료
+        if: success()
+        run: |
+          curl -s -X POST "${{ secrets.DISCORD_WEBHOOK_URL }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"content\": \"✅ **배포 완료** — 서비스 정상 기동\"}"
+
+      - name: Discord — 배포 실패
+        if: failure()
+        run: |
+          curl -s -X POST "${{ secrets.DISCORD_WEBHOOK_URL }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"content\": \"❌ **배포 실패** — GitHub Actions 확인 필요\"}"
