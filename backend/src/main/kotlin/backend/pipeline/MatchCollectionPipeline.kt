@@ -3,6 +3,7 @@ package backend.pipeline
 import backend.domain.pipeline.PipelineRunLog
 import backend.jpa.ChampionJpaService
 import backend.jpa.PipelineRunLogJpaService
+import backend.notification.DiscordNotifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
@@ -20,7 +21,8 @@ class MatchCollectionPipeline(
     private val timelineAnalyzer: TimelineAnalyzer,
     private val statsAggregator: StatsAggregator,
     private val championJpaService: ChampionJpaService,
-    private val pipelineRunLogJpaService: PipelineRunLogJpaService
+    private val pipelineRunLogJpaService: PipelineRunLogJpaService,
+    private val discordNotifier: DiscordNotifier
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -110,6 +112,13 @@ class MatchCollectionPipeline(
                 pipelineRunLogJpaService.save(runLog)
             }
 
+            discordNotifier.send(
+                "✅ **파이프라인 완료** — $targetDate (패치 $patchVersion)\n" +
+                "• 매치: ${processResult.savedCount}건 / 클리어: ${timelineResult.clearRecordsCreated}건\n" +
+                "• 통계: ${statsResult.statsCount}건 / 상성: ${statsResult.matchupCount}건\n" +
+                "• 소요: ${totalElapsed}초"
+            )
+
             return PipelineResult(
                 championSync = syncResult,
                 userPoolSize = userPool.size,
@@ -125,6 +134,10 @@ class MatchCollectionPipeline(
                 runLog.finishedAt = Instant.now()
                 pipelineRunLogJpaService.save(runLog)
             }
+            discordNotifier.send(
+                "❌ **파이프라인 실패** — $targetDate (패치 $patchVersion)\n" +
+                "• 에러: ${e.message?.take(200)}"
+            )
             throw e
         }
     }
