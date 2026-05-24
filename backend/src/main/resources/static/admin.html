@@ -123,6 +123,7 @@
         .badge-running { background: #ecc94b33; color: #ecc94b; }
         .badge-failed { background: #e53e3e33; color: #e53e3e; }
         .badge-none { background: #4a556833; color: #a0aec0; }
+        .badge-queued { background: #805ad533; color: #b794f4; }
 
         /* Result area */
         .result {
@@ -136,6 +137,33 @@
             word-break: break-all;
             display: none;
         }
+
+        /* Progress tracker */
+        .progress-box {
+            margin-top: 12px;
+            padding: 16px;
+            background: #0f1923;
+            border-radius: 4px;
+            display: none;
+        }
+        .progress-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+        .progress-header .job-id { font-size: 12px; color: #718096; }
+        .progress-steps { display: flex; flex-direction: column; gap: 6px; }
+        .progress-step {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: #718096;
+        }
+        .progress-step.active { color: #ecc94b; font-weight: 600; }
+        .progress-step.done { color: #10B981; }
+        .step-icon { width: 20px; text-align: center; }
 
         /* Info row */
         .info-row {
@@ -256,6 +284,13 @@
                 <button class="btn btn-danger" id="runBtn" onclick="runPipeline()">실행</button>
             </div>
             <div class="result" id="runResult"></div>
+            <div class="progress-box" id="progressBox">
+                <div class="progress-header">
+                    <span><span class="badge badge-running" id="progressStatus">RUNNING</span></span>
+                    <span class="job-id" id="progressJobId"></span>
+                </div>
+                <div class="progress-steps" id="progressSteps"></div>
+            </div>
             <div id="runHistory" style="margin-top:16px"></div>
         </div>
 
@@ -311,6 +346,7 @@
             initDates();
             initCalendar();
             loadRunHistory();
+            checkRunningJob();
         } catch (e) {
             document.getElementById('authError').textContent = '서버에 연결할 수 없습니다.';
         }
@@ -337,6 +373,7 @@
         initDates();
         initCalendar();
         loadRunHistory();
+        checkRunningJob();
     }
 
     // Calendar
@@ -466,36 +503,136 @@
         detail.style.display = 'block';
     }
 
-    // Pipeline Run
+    // Pipeline Run (async)
+    let pollTimer = null;
+    const STEP_NAMES = ['챔피언 동기화', '유저 풀 수집', '매치 ID 수집', '매치 상세 처리', '타임라인 분석', '통계 집계'];
+
     async function runPipeline() {
         const date = document.getElementById('runDate').value;
         if (!date) return;
-        if (!confirm(`${date} 파이프라인을 실행합니다. 약 60분 소요됩니다. 계속하시겠습니까?`)) return;
+        if (!confirm(`${date} 파이프라인을 실행합니다. 계속하시겠습니까?`)) return;
 
         const btn = document.getElementById('runBtn');
         btn.disabled = true;
-        btn.textContent = '실행 중...';
 
         const url = `${API_BASE}/api/v1/admin/pipeline/run?date=${date}`;
 
-        show('runResult', '파이프라인 실행 중... (약 60분 소요)');
         try {
             const res = await fetch(url, { method: 'POST', headers: headers() });
             if (!res.ok) {
                 const text = await res.text();
                 show('runResult', `실행 실패 (${res.status}): ${text}`, true);
+                btn.disabled = false;
                 return;
             }
             const data = await res.json();
-            show('runResult', `<span class="success">실행 완료</span>\n${JSON.stringify(data, null, 2)}`);
-            loadRunHistory();
-            renderCalendar();
+            document.getElementById('runResult').style.display = 'none';
+            show('runResult', data.status === 'QUEUED'
+                ? `큐에 등록됨 (Job: ${data.jobId})`
+                : `실행 시작 (Job: ${data.jobId})`);
+            startPolling();
         } catch (e) {
             show('runResult', `요청 실패: ${e.message}`, true);
-        } finally {
             btn.disabled = false;
-            btn.textContent = '실행';
         }
+    }
+
+    function startPolling() {
+        if (pollTimer) clearInterval(pollTimer);
+        pollCurrentJob();
+        pollTimer = setInterval(pollCurrentJob, 3000);
+    }
+
+    async function pollCurrentJob() {
+        try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/pipeline/job/current`, { headers: headers() });
+            if (res.status === 204 || res.headers.get('content-length') === '0') {
+                stopPolling(null);
+                return;
+            }
+            const text = await res.text();
+            if (!text || text === 'null') {
+                stopPolling(null);
+                return;
+            }
+            const job = JSON.parse(text);
+            if (job.status === 'SUCCESS' || job.status === 'FAILED') {
+                stopPolling(job);
+                return;
+            }
+            renderProgress(job);
+        } catch (e) {
+            // keep polling
+        }
+    }
+
+    function renderProgress(job) {
+        const box = document.getElementById('progressBox');
+        box.style.display = 'block';
+
+        const statusBadge = document.getElementById('progressStatus');
+        statusBadge.textContent = job.status;
+        statusBadge.className = `badge badge-${job.status === 'RUNNING' ? 'running' : job.status === 'QUEUED' ? 'queued' : 'none'}`;
+
+        document.getElementById('progressJobId').textContent = `${job.targetDate} · ${job.jobId}`;
+
+        const stepsEl = document.getElementById('progressSteps');
+        let html = '';
+        for (let i = 0; i < STEP_NAMES.length; i++) {
+            const isDone = job.currentStep !== null && i < job.currentStep;
+            const isActive = job.currentStep === i;
+            const cls = isDone ? 'done' : isActive ? 'active' : '';
+            const icon = isDone ? '✓' : isActive ? '▶' : '·';
+            const detail = isActive && job.progress ? ` — ${job.progress}` : '';
+            html += `<div class="progress-step ${cls}"><span class="step-icon">${icon}</span>Step${i}: ${STEP_NAMES[i]}${detail}</div>`;
+        }
+        stepsEl.innerHTML = html;
+
+        document.getElementById('runBtn').disabled = true;
+    }
+
+    function stopPolling(job) {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        const btn = document.getElementById('runBtn');
+        btn.disabled = false;
+
+        if (job) {
+            const box = document.getElementById('progressBox');
+            const statusBadge = document.getElementById('progressStatus');
+            if (job.status === 'SUCCESS') {
+                statusBadge.textContent = 'SUCCESS';
+                statusBadge.className = 'badge badge-success';
+                const stepsEl = document.getElementById('progressSteps');
+                let html = '';
+                for (let i = 0; i < STEP_NAMES.length; i++) {
+                    html += `<div class="progress-step done"><span class="step-icon">✓</span>Step${i}: ${STEP_NAMES[i]}</div>`;
+                }
+                stepsEl.innerHTML = html;
+            } else if (job.status === 'FAILED') {
+                statusBadge.textContent = 'FAILED';
+                statusBadge.className = 'badge badge-failed';
+                show('runResult', `실행 실패: ${job.progress || '알 수 없는 에러'}`, true);
+            }
+        } else {
+            document.getElementById('progressBox').style.display = 'none';
+        }
+        loadRunHistory();
+        renderCalendar();
+    }
+
+    // Check for running job on page load
+    async function checkRunningJob() {
+        try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/pipeline/job/current`, { headers: headers() });
+            const text = await res.text();
+            if (text && text !== 'null') {
+                const job = JSON.parse(text);
+                if (job.status === 'RUNNING' || job.status === 'QUEUED') {
+                    renderProgress(job);
+                    startPolling();
+                }
+            }
+        } catch (e) {}
     }
 
     // Run History

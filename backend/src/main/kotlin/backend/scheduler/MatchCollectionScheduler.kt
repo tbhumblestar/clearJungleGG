@@ -1,7 +1,6 @@
 package backend.scheduler
 
-import backend.pipeline.MatchCollectionPipeline
-import kotlinx.coroutines.runBlocking
+import backend.pipeline.PipelineJobManager
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.scheduling.annotation.Scheduled
@@ -11,7 +10,7 @@ import java.time.ZoneId
 
 @Component
 @EnableScheduling
-class MatchCollectionScheduler(private val pipeline: MatchCollectionPipeline) {
+class MatchCollectionScheduler(private val jobManager: PipelineJobManager) {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -19,12 +18,10 @@ class MatchCollectionScheduler(private val pipeline: MatchCollectionPipeline) {
     fun runDaily() {
         val yesterday = LocalDate.now(ZoneId.of("Asia/Seoul")).minusDays(1)
         log.info("Scheduled pipeline execution for $yesterday")
-        runBlocking {
-            try {
-                pipeline.execute(yesterday)
-            } catch (e: Exception) {
-                log.error("Scheduled pipeline failed for $yesterday", e)
-            }
+        try {
+            jobManager.submit(yesterday)
+        } catch (e: Exception) {
+            log.error("Scheduled pipeline submission failed for $yesterday", e)
         }
     }
 }

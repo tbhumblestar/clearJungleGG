@@ -2,39 +2,59 @@ package backend.controller
 
 import backend.domain.pipeline.PipelineRunLog
 import backend.jpa.PipelineRunLogJpaService
-import backend.pipeline.MatchCollectionPipeline
+import backend.pipeline.JobStatus
+import backend.pipeline.PipelineJob
+import backend.pipeline.PipelineJobManager
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.springframework.format.annotation.DateTimeFormat
+import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
+import org.springframework.web.server.ResponseStatusException
 import java.time.LocalDate
 
 @Tag(name = "Pipeline", description = "데이터 수집 파이프라인 관리")
 @RestController
 @RequestMapping("/api/v1/admin/pipeline")
 class PipelineController(
-    private val pipeline: MatchCollectionPipeline,
+    private val jobManager: PipelineJobManager,
     private val pipelineRunLogJpaService: PipelineRunLogJpaService
 ) {
 
     @Operation(
-        summary = "파이프라인 수동 실행",
-        description = "지정한 날짜의 천상계 정글 매치 데이터를 수집한다. 챔피언 동기화 → 유저 풀 수집 → 매치 수집 → 타임라인 분석 → 통계 집계 순서로 실행되며, 약 60분 소요."
+        summary = "파이프라인 수동 실행 (비동기)",
+        description = "지정한 날짜의 파이프라인을 백그라운드로 실행하고 즉시 Job 정보를 반환한다."
     )
     @PostMapping("/run")
-    suspend fun run(
+    fun run(
         @Parameter(description = "수집 대상 날짜 (ISO 형식, 예: 2026-05-23)", example = "2026-05-23")
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) date: LocalDate,
-        @Parameter(description = "유저 풀 제한 (테스트용, 예: 10명만 수집)", example = "10")
-        @RequestParam(required = false) limit: Int? = null
-    ): MatchCollectionPipeline.PipelineResult {
-        return pipeline.execute(date, limit)
+        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) date: LocalDate
+    ): JobResponse {
+        try {
+            val job = jobManager.submit(date)
+            return JobResponse.from(job)
+        } catch (e: PipelineJobManager.QueueFullException) {
+            throw ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, e.message)
+        }
+    }
+
+    @Operation(summary = "현재 실행 중인 Job 상태 조회")
+    @GetMapping("/job/current")
+    fun currentJob(): JobResponse? {
+        val job = jobManager.getCurrentJob() ?: return null
+        return JobResponse.from(job)
+    }
+
+    @Operation(summary = "대기 중인 Job 큐 조회")
+    @GetMapping("/job/queue")
+    fun jobQueue(): List<JobResponse> {
+        return jobManager.getQueue().map { JobResponse.from(it) }
     }
 
     @Operation(
         summary = "특정 일자 배치 완료 여부 확인",
-        description = "해당 날짜의 파이프라인 실행 기록을 조회한다. completed가 true이면 성공적으로 수집 완료된 상태."
+        description = "해당 날짜의 파이프라인 실행 기록을 조회한다."
     )
     @GetMapping("/status")
     suspend fun status(
@@ -63,6 +83,32 @@ class PipelineController(
         return pipelineRunLogJpaService.findAll()
             .take(limit)
             .map { RunSummary.from(it) }
+    }
+
+    data class JobResponse(
+        val jobId: String,
+        val targetDate: String,
+        val status: JobStatus,
+        val currentStep: Int?,
+        val stepName: String?,
+        val progress: String?,
+        val createdAt: String,
+        val startedAt: String?,
+        val finishedAt: String?
+    ) {
+        companion object {
+            fun from(job: PipelineJob) = JobResponse(
+                jobId = job.jobId,
+                targetDate = job.targetDate.toString(),
+                status = job.status,
+                currentStep = job.currentStep,
+                stepName = job.stepName,
+                progress = job.progress,
+                createdAt = job.createdAt.toString(),
+                startedAt = job.startedAt?.toString(),
+                finishedAt = job.finishedAt?.toString()
+            )
+        }
     }
 
     data class StatusResponse(
