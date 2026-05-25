@@ -253,7 +253,7 @@
         .cal-day.status-failed { background: #e53e3e33; color: #e53e3e; font-weight: 600; }
         .cal-day.status-running { background: #ecc94b33; color: #ecc94b; font-weight: 600; }
         .cal-day.status-none { background: #2d374866; color: #718096; }
-        .cal-day.status-loading { background: #2d374844; color: #4a5568; }
+        .cal-day.status-loading { background: #2d3748; color: #718096; }
         .cal-day.selected { outline: 2px solid #10B981; }
         .cal-detail {
             margin-top: 12px;
@@ -372,6 +372,7 @@
             initCalendar();
             loadRunHistory();
             checkRunningJob();
+            loadQueue();
         } catch (e) {
             document.getElementById('authError').textContent = '서버에 연결할 수 없습니다.';
         }
@@ -389,16 +390,6 @@
     function initDates() {
         const today = new Date().toISOString().split('T')[0];
         document.getElementById('runDate').value = today;
-    }
-
-    // Auto-login
-    if (getKey()) {
-        document.getElementById('authOverlay').style.display = 'none';
-        document.getElementById('mainContent').style.display = 'block';
-        initDates();
-        initCalendar();
-        loadRunHistory();
-        checkRunningJob();
     }
 
     // Calendar
@@ -595,17 +586,34 @@
     async function loadQueue() {
         const container = document.getElementById('jobQueue');
         try {
-            const res = await fetch(`${API_BASE}/api/v1/admin/pipeline/job/queue`, { headers: headers() });
-            const jobs = await res.json();
-            if (jobs.length === 0) { container.innerHTML = ''; return; }
-            let html = '<div style="font-size:13px; color:#a0aec0; margin-bottom:6px">대기 큐</div>';
+            const [curRes, queueRes] = await Promise.all([
+                fetch(`${API_BASE}/api/v1/admin/pipeline/job/current`, { headers: headers() }),
+                fetch(`${API_BASE}/api/v1/admin/pipeline/job/queue`, { headers: headers() })
+            ]);
+            const curText = await curRes.text();
+            const currentJob = (curText && curText !== 'null') ? JSON.parse(curText) : null;
+            const queuedJobs = await queueRes.json();
+
+            let html = '<div style="font-size:13px; color:#a0aec0; margin-bottom:6px">작업 현황</div>';
             html += '<div style="background:#0f1923; border-radius:4px; padding:4px 8px">';
-            for (const j of jobs) {
-                html += `<div class="queue-item"><span class="badge badge-queued">QUEUED</span><span>${j.targetDate}</span><span style="color:#718096">${j.jobId}</span></div>`;
+
+            if (!currentJob && queuedJobs.length === 0) {
+                html += '<div class="queue-item" style="color:#718096">대기 중인 작업이 없습니다</div>';
+            } else {
+                if (currentJob) {
+                    const badgeCls = currentJob.status === 'RUNNING' ? 'running' : currentJob.status === 'SUCCESS' ? 'success' : currentJob.status === 'FAILED' ? 'failed' : 'none';
+                    const detail = currentJob.stepName ? ` — ${currentJob.stepName}` : '';
+                    html += `<div class="queue-item"><span class="badge badge-${badgeCls}">${currentJob.status}</span><span>${currentJob.targetDate}${detail}</span><span style="color:#718096">${currentJob.jobId}</span></div>`;
+                }
+                for (const j of queuedJobs) {
+                    html += `<div class="queue-item"><span class="badge badge-queued">QUEUED</span><span>${j.targetDate}</span><span style="color:#718096">${j.jobId}</span></div>`;
+                }
             }
             html += '</div>';
             container.innerHTML = html;
-        } catch (e) { container.innerHTML = ''; }
+        } catch (e) {
+            container.innerHTML = '<div style="font-size:13px; color:#a0aec0; margin-bottom:6px">작업 현황</div><div style="background:#0f1923; border-radius:4px; padding:8px; color:#718096">조회 실패</div>';
+        }
     }
 
     function renderProgress(job) {
@@ -771,6 +779,17 @@
         } catch (e) {
             show('replaceResult', `요청 실패: ${e.message}`, true);
         }
+    }
+
+    // Auto-login (모든 함수 정의 이후 실행)
+    if (getKey()) {
+        document.getElementById('authOverlay').style.display = 'none';
+        document.getElementById('mainContent').style.display = 'block';
+        initDates();
+        initCalendar();
+        loadRunHistory();
+        checkRunningJob();
+        loadQueue();
     }
 </script>
 </body>
