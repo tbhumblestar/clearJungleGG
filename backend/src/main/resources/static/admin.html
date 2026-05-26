@@ -544,10 +544,14 @@
                 return;
             }
             const data = await res.json();
-            show('runResult', data.status === 'QUEUED'
-                ? `큐에 등록됨 (Job: ${data.jobId}, ${data.targetDate})`
-                : `실행 시작 (Job: ${data.jobId}, ${data.targetDate})`);
-            startPolling();
+            if (data.status === 'QUEUED') {
+                show('runResult', `큐에 등록됨 (Job: ${data.jobId}, ${data.targetDate})`);
+                loadQueue();
+            } else {
+                show('runResult', `실행 시작 (Job: ${data.jobId}, ${data.targetDate})`);
+                startPolling();
+                loadQueue();
+            }
         } catch (e) {
             show('runResult', `요청 실패: ${e.message}`, true);
         }
@@ -646,7 +650,6 @@
             logEl.style.display = 'none';
         }
 
-        document.getElementById('runBtn').disabled = true;
     }
 
     function stopPolling(job) {
@@ -671,8 +674,8 @@
         } else {
             document.getElementById('progressBox').style.display = 'none';
         }
-        document.getElementById('jobQueue').innerHTML = '';
         loadRunHistory();
+        loadQueue();
         renderCalendar();
 
         // 큐에 다음 작업이 있으면 다시 폴링 시작
