@@ -76,6 +76,9 @@
 | `DB_URL` | PostgreSQL JDBC URL | Supabase 연결 |
 | `DB_USERNAME` | DB 사용자명 | Supabase 프로젝트별 고유값 |
 | `DB_PASSWORD` | DB 비밀번호 | |
+| `ADMIN_API_KEY` | 어드민 API 인증 키 (`X-Admin-Key`) | **미설정 시 어드민 API 전체 403 (fail-close)** |
+| `SWAGGER_ENABLED` | Swagger UI 활성화 여부 | 기본 `false`. 로컬 디버깅 시에만 `true` |
+| `DISCORD_WEBHOOK_URL` | 파이프라인 알림 웹훅 | 선택. 미설정 시 알림 생략 |
 
 > 환경 변수 파일은 `.gitignore`에 포함되어 Git에 커밋되지 않습니다.
 

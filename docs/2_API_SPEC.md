@@ -123,3 +123,22 @@
   }
 }
 ```
+
+---
+
+## 어드민 API (Phase 2 구현 완료)
+
+모든 어드민 API는 `X-Admin-Key` 헤더 인증이 필요하다 (`AdminKeyFilter`, fail-close — 키 미설정 시 전체 403).
+위의 공개 API와 달리 `{status, message, data}` 래퍼 없이 **bare DTO**를 반환한다. 상세 스키마는 Swagger(로컬, `SWAGGER_ENABLED=true`) 또는 컨트롤러 코드를 참조할 것.
+
+| 메서드 | 경로 | 설명 |
+|--------|------|------|
+| POST | `/api/v1/admin/pipeline/run?date=` | 파이프라인 비동기 실행 (실행 중이면 큐 추가, 가득 차면 429, 동일 일자 중복 409) |
+| GET | `/api/v1/admin/pipeline/job/current` | 현재 실행 중인 Job 상태 (없으면 빈 응답) |
+| GET | `/api/v1/admin/pipeline/job/queue` | 대기 큐 목록 |
+| GET | `/api/v1/admin/pipeline/status?date=` | 특정 일자 완료 여부 (한 번이라도 SUCCESS면 completed=true) |
+| GET | `/api/v1/admin/pipeline/runs?limit=` | 실행 이력 (최신순, 기본 20) |
+| GET | `/api/v1/admin/riot-key/validate` | Riot API 키 유효성 검증 |
+| POST | `/api/v1/admin/riot-key` | Riot API 키 교체 (검증 후 교체, 실패 시 기존 키 유지) |
+
+> **참고:** 공개 API(챔피언 목록/상세)는 Phase 4에서 구현 예정이며, 구현 시 위 응답 래퍼 규약(`{status, message, data}`)을 따른다.

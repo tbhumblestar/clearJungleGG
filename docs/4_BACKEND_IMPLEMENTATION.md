@@ -115,10 +115,13 @@ API Spec이 곧 계약(Contract)이다. 프론트엔드는 이 스펙을 믿고 
 backend/src/main/kotlin/backend/
 ├── BackendApplication.kt
 ├── config/
+│   ├── AdminKeyFilter.kt             # X-Admin-Key 인증 (fail-close, /api/v1/admin/** 보호)
+│   ├── OpenApiConfig.kt              # Swagger 메타 + 루트 리다이렉트 (Swagger 활성 시에만)
 │   ├── RiotApiProperties.kt          # @ConfigurationProperties(prefix = "riot")
 │   └── WebClientConfig.kt            # WebClient Bean 3개 (KR, ASIA, DDragon)
 ├── controller/
-│   └── PipelineController.kt         # POST /api/v1/pipeline/run (수동 트리거)
+│   ├── AdminController.kt            # Riot API 키 검증/교체 (/api/v1/admin/riot-key)
+│   └── PipelineController.kt         # 파이프라인 실행/상태/이력 (/api/v1/admin/pipeline/**)
 ├── domain/
 │   ├── champion/
 │   │   ├── Champion.kt               # @Entity — champion 테이블
@@ -128,6 +131,9 @@ backend/src/main/kotlin/backend/
 │   │   ├── JungleMatchRecordRepository.kt
 │   │   ├── PureFullcampClearRecord.kt # @Entity — pure_fullcamp_clear_record 테이블
 │   │   └── PureFullcampClearRecordRepository.kt
+│   ├── pipeline/
+│   │   ├── PipelineRunLog.kt         # @Entity — pipeline_run_log 테이블 (실행 이력)
+│   │   └── PipelineRunLogRepository.kt
 │   └── stats/
 │       ├── ChampionStats.kt          # @Entity — @IdClass 복합 PK
 │       ├── ChampionStatsRepository.kt
@@ -138,18 +144,22 @@ backend/src/main/kotlin/backend/
 ├── jpa/
 │   ├── ChampionJpaService.kt         # @Transactional 동기 서비스
 │   ├── JungleMatchRecordJpaService.kt
+│   ├── PipelineRunLogJpaService.kt
 │   ├── PureFullcampClearRecordJpaService.kt
 │   └── StatsJpaService.kt
+├── notification/
+│   └── DiscordNotifier.kt            # Discord 웹훅 알림 (실패 시 warn 로그만)
 ├── pipeline/
-│   ├── MatchCollectionPipeline.kt    # Step 0~5 오케스트레이션
+│   ├── MatchCollectionPipeline.kt    # Step 0~5 오케스트레이션 + 중단 복구
+│   ├── PipelineJobManager.kt         # 비동기 실행 + 단일 실행 보장 + 대기 큐(최대 5)
 │   ├── ChampionSyncService.kt       # Step 0: DDragon → champion
 │   ├── UserPoolCollector.kt          # Step 1: 챌린저+그마 puuid 수집
 │   ├── MatchIdCollector.kt           # Step 2: 매치 ID 수집 + DB 중복 제거
-│   ├── MatchDetailProcessor.kt      # Step 3: 매치 상세 → jungle_match_record
+│   ├── MatchDetailProcessor.kt      # Step 3: 매치 상세 → jungle_match_record (+ 중단 복구 조회)
 │   ├── TimelineAnalyzer.kt          # Step 4: 타임라인 → 시작위치 + 순수 클리어
-│   └── StatsAggregator.kt           # Step 5: 통계 집계
+│   └── StatsAggregator.kt           # Step 5: 통계 집계 (변경 패치만 재집계)
 ├── riot/
-│   ├── RiotApiClient.kt             # suspend 함수 7개 + 429 retry
+│   ├── RiotApiClient.kt             # suspend 함수 7개, 매치 API는 429/5xx retry (DDragon 제외)
 │   ├── RiotRateLimiter.kt           # Mutex + 1.3초 간격
 │   └── dto/
 │       ├── ChampionDataDragonDto.kt
@@ -157,7 +167,7 @@ backend/src/main/kotlin/backend/
 │       ├── MatchDetailDto.kt
 │       └── MatchTimelineDto.kt
 └── scheduler/
-    └── MatchCollectionScheduler.kt   # @Scheduled cron 매일 01시 KST
+    └── MatchCollectionScheduler.kt   # @Scheduled cron 매일 01시 KST → JobManager.submit
 ```
 
 ## 5. 파이프라인 실행 흐름
@@ -172,5 +182,9 @@ Step 5: 통계 집계        — DB 기반 집계 → champion_stats, champion_m
 ```
 
 실행 방법:
-- **자동:** 매일 01시 KST (`MatchCollectionScheduler`)
-- **수동:** `POST /api/v1/pipeline/run?date=2026-04-25&limit=10` (limit은 유저 풀 제한, 선택)
+- **자동:** 매일 01시 KST (`MatchCollectionScheduler` → `PipelineJobManager.submit`)
+- **수동:** `POST /api/v1/admin/pipeline/run?date=2026-04-25` (X-Admin-Key 헤더 필요. 실행 중이면 큐에 추가, 최대 5개)
+- 유저 풀 제한(`userLimit`)은 `MatchCollectionPipeline.execute()` 파라미터로만 존재하며 API로는 노출되지 않음 (테스트용)
+
+중단 복구:
+- 파이프라인이 Step 4 전에 중단되면(배포·장애), 같은 날짜 재실행 시 `startPosition`이 비어 있는 매치를 자동으로 재분석 대상에 합류시킨다 (`MatchDetailProcessor.recoverUnanalyzedMappings`)

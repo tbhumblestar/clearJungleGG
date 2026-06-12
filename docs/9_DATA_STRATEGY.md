@@ -123,6 +123,8 @@ erDiagram
         INT avg_clear_time_ms "평균 클리어 시간"
         INT best_clear_time_ms "최고 클리어 시간"
         INT sample_count "샘플 수"
+        INT start_count "해당 시작 위치 선택 횟수"
+        INT total_games "챔피언·팀 전체 경기 수"
     }
 ```
 
@@ -291,6 +293,7 @@ Data Dragon에서 패치당 1회 동기화. 챔피언 기본 정보 + 변경 이
 * `frames[1].participantFrames[participantId].position`에서 좌표 추출
 * 판별 결과를 `jungle_match_record.start_position`에 업데이트
 * 값: `BLUE_BUFF`, `RED_BUFF`, `RAPTORS`, `WOLVES`, `KRUGS`, `GROMP`
+* 프레임/좌표 데이터가 없어 판별이 불가능한 경우 `UNKNOWN`으로 기록한다. `UNKNOWN`은 클리어 통계(champion_clear_stats) 집계에서 제외된다.
 
 **판별 방식:** 1분 시점 좌표와 각 캠프 좌표 간 유클리드 거리(dx² + dy²)를 계산하여 가장 가까운 캠프를 매칭한다. 구현: `TimelineAnalyzer.classifyCamp()`
 
@@ -312,11 +315,11 @@ Data Dragon에서 패치당 1회 동기화. 챔피언 기본 정보 + 변경 이
 
 | # | 검증 조건 | 데이터 소스 | 판별 기준 |
 |---|----------|-----------|----------|
-| 1 | 킬/데스/어시스트 관여 | `CHAMPION_KILL` 이벤트 | 4레벨 달성 timestamp 이전의 모든 CHAMPION_KILL에서 `killerId`, `victimId`, `assistingParticipantIds`에 본인 participantId가 포함되면 실패 |
-| 2 | 라인 미니언 경험치 흡수 | `participantFrames` 스냅샷 | 4레벨 달성 직전 프레임에서 `minionsKilled > 0`이면 실패 |
-| 3 | 챔피언 대상 데미지 발생 | `participantFrames` 스냅샷 | 4레벨 달성 직전 프레임에서 `totalDamageDoneToChampions > 0`이면 실패 |
+| 1 | 킬/데스/어시스트 관여 | `CHAMPION_KILL` 이벤트 | 4레벨 달성 timestamp **이하**(동시 포함)의 모든 CHAMPION_KILL에서 `killerId`, `victimId`, `assistingParticipantIds`에 본인 participantId가 포함되면 실패. 동시 timestamp를 포함하는 이유: 킬 경험치로 4레벨을 달성한 경우 킬 이벤트와 LEVEL_UP이 같은 timestamp를 가진다 |
+| 2 | 라인 미니언 경험치 흡수 | `participantFrames` 스냅샷 | 4레벨 달성 **직후** 프레임(누적 스냅샷)에서 `minionsKilled > 0`이면 실패 |
+| 3 | 챔피언 대상 데미지 발생 | `participantFrames` 스냅샷 | 4레벨 달성 **직후** 프레임(누적 스냅샷)에서 `totalDamageDoneToChampions > 0`이면 실패 |
 
-> **1번은 이벤트 기반**이라 타임스탬프가 정확하다. **2·3번은 1분 간격 스냅샷**이라 최대 1분의 오차가 있지만, 보수적 방향(오탐으로 폐기할지언정 오염 데이터 통과 불가)이므로 허용한다.
+> **1번은 이벤트 기반**이라 타임스탬프가 정확하다. **2·3번은 1분 간격 스냅샷**이라 최대 1분의 오차가 있다. **직후 프레임**을 쓰면 4레벨 이후의 행동이 포함되어 깨끗한 기록이 폐기될 수 있지만(오탐), **직전 프레임**을 쓰면 스냅샷~4레벨 사이의 오염이 통과해 버린다. 보수성 원칙(오탐 폐기는 허용, 오염 통과는 불가)에 따라 직후 프레임을 사용한다.
 
 > **못 잡는 케이스:** 챔피언에게 일방적으로 데미지를 받기만 하고 도망친 경우 (받은 피해 중 챔피언 출처를 분리하는 필드가 API에 없음). 이 경우도 클리어 타임 손실로 자연 도태된다.
 
