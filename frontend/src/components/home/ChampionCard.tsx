@@ -17,7 +17,7 @@ export default function ChampionCard({ champion }: { champion: Champion }) {
           />
           {/* Hover overlay */}
           <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-all duration-300 flex items-center justify-center">
-            <span className="material-symbols-outlined text-primary text-5xl opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+            <span aria-hidden="true" className="material-symbols-outlined text-primary text-5xl opacity-0 group-hover:opacity-100 transition-opacity duration-300">
               play_circle
             </span>
           </div>

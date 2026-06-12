@@ -64,6 +64,7 @@ export default function VideoListItem({
 
       {/* Play icon */}
       <span
+        aria-hidden="true"
         className={`material-symbols-outlined text-xl shrink-0 ${
           isActive ? "text-primary" : "text-on-surface-variant"
         }`}

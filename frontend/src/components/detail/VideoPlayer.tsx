@@ -24,7 +24,7 @@ export default function VideoPlayer({
       <div className="flex items-center gap-3 flex-wrap">
         {video.rank === 1 && (
           <span className="inline-flex items-center gap-1 bg-primary/10 text-primary text-xs font-bold px-3 py-1 rounded-full border border-primary/20">
-            <span className="material-symbols-outlined text-sm">
+            <span aria-hidden="true" className="material-symbols-outlined text-sm">
               emoji_events
             </span>
             RECORD HOLDER

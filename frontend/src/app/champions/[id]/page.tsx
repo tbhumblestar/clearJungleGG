@@ -15,13 +15,16 @@ export default function ChampionDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  // hooks는 조건부 분기(notFound throw)보다 먼저 호출되어야 한다
+  const [selectedIndex, setSelectedIndex] = useState(0);
+
   const { id } = use(params);
   const detail = championDetails[id];
 
   if (!detail) notFound();
 
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const currentVideo = detail.videos[selectedIndex];
+  // 백엔드 연동 시 영상 없는 챔피언(videos: [])이 올 수 있다 — undefined 접근 방지
+  const currentVideo = detail.videos[selectedIndex] ?? detail.videos[0];
 
   return (
     <>
@@ -35,15 +38,25 @@ export default function ChampionDetailPage({
 
           {/* Right: Video + Leaderboard */}
           <div className="col-span-12 lg:col-span-8 space-y-6">
-            <VideoPlayer
-              video={currentVideo}
-              championName={detail.championMeta.championNameKo}
-            />
-            <VideoList
-              videos={detail.videos}
-              selectedIndex={selectedIndex}
-              onSelect={setSelectedIndex}
-            />
+            {currentVideo ? (
+              <>
+                <VideoPlayer
+                  video={currentVideo}
+                  championName={detail.championMeta.championNameKo}
+                />
+                <VideoList
+                  videos={detail.videos}
+                  selectedIndex={selectedIndex}
+                  onSelect={setSelectedIndex}
+                />
+              </>
+            ) : (
+              <div className="aspect-video rounded-xl bg-surface-container border border-white/5 flex items-center justify-center">
+                <p className="text-on-surface-variant text-sm">
+                  영상 준비중입니다.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </main>

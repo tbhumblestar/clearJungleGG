@@ -41,7 +41,7 @@ export const champions: Champion[] = [
   { championId: "DrMundo", championNameKo: "문도 박사", portraitUrl: p("DrMundo"), splashUrl: s("DrMundo"), bestClearTime: "03:08", bestClearTimeMs: 188000, winRate: 52.0, pickRate: 4.0, tierRank: 2, popularityRank: 32, hasVideo: true },
   { championId: "Fizz", championNameKo: "피즈", portraitUrl: p("Fizz"), splashUrl: s("Fizz"), bestClearTime: "03:12", bestClearTimeMs: 192000, winRate: 49.8, pickRate: 3.5, tierRank: 3, popularityRank: 33, hasVideo: true },
   { championId: "Karthus", championNameKo: "카서스", portraitUrl: p("Karthus"), splashUrl: s("Karthus"), bestClearTime: "03:04", bestClearTimeMs: 184000, winRate: 51.7, pickRate: 4.7, tierRank: 2, popularityRank: 34, hasVideo: true },
-  { championId: "ChoGath", championNameKo: "초가스", portraitUrl: p("Chogath"), splashUrl: s("Chogath"), bestClearTime: "03:15", bestClearTimeMs: 195000, winRate: 50.4, pickRate: 3.1, tierRank: 3, popularityRank: 35, hasVideo: true },
+  { championId: "Chogath", championNameKo: "초가스", portraitUrl: p("Chogath"), splashUrl: s("Chogath"), bestClearTime: "03:15", bestClearTimeMs: 195000, winRate: 50.4, pickRate: 3.1, tierRank: 3, popularityRank: 35, hasVideo: true },
   // === 영상 없는 챔피언 ===
   { championId: "Teemo", championNameKo: "티모", portraitUrl: p("Teemo"), splashUrl: s("Teemo"), bestClearTime: null, bestClearTimeMs: null, winRate: 48.1, pickRate: 1.2, tierRank: 5, popularityRank: 45, hasVideo: false },
   { championId: "Amumu", championNameKo: "아무무", portraitUrl: p("Amumu"), splashUrl: s("Amumu"), bestClearTime: null, bestClearTimeMs: null, winRate: 52.3, pickRate: 4.1, tierRank: 3, popularityRank: 46, hasVideo: false },
@@ -295,8 +295,8 @@ export const championDetails: Record<string, ChampionDetail> = {
       { rank: 2, clearTime: "03:07", clearTimeMs: 187000, patchVersion: "16.5", summonerName: "Lucid", summonerTier: "CHALLENGER", youtubeVideoId: "KTqhE0Vai4w" },
     ],
   },
-  ChoGath: {
-    championMeta: { championId: "ChoGath", championNameKo: "초가스", title: "공포의 식충", portraitUrl: p("Chogath"), splashUrl: s("Chogath"), tierRank: 3, winRate: 50.4, pickRate: 3.1, banRate: 1.5, bestClearTime: "03:15", bestClearTimeMs: 195000, bestClearPatch: "16.6" },
+  Chogath: {
+    championMeta: { championId: "Chogath", championNameKo: "초가스", title: "공포의 식충", portraitUrl: p("Chogath"), splashUrl: s("Chogath"), tierRank: 3, winRate: 50.4, pickRate: 3.1, banRate: 1.5, bestClearTime: "03:15", bestClearTimeMs: 195000, bestClearPatch: "16.6" },
     videos: [
       { rank: 1, clearTime: "03:15", clearTimeMs: 195000, patchVersion: "16.6", summonerName: "Clid", summonerTier: "CHALLENGER", youtubeVideoId: "hOBsCddHC9E" },
       { rank: 2, clearTime: "03:18", clearTimeMs: 198000, patchVersion: "16.5", summonerName: "Wei", summonerTier: "GRANDMASTER", youtubeVideoId: "09sT_8HDqj0" },

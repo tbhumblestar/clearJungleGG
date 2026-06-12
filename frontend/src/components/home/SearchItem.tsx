@@ -54,7 +54,7 @@ export default function SearchItem({ champion }: { champion: Champion }) {
         )}
       </div>
       <span className="shrink-0 ml-auto flex items-center gap-1 text-xs font-headline font-bold text-primary uppercase tracking-wide">
-        <span className="material-symbols-outlined text-sm">play_circle</span>
+        <span aria-hidden="true" className="material-symbols-outlined text-sm">play_circle</span>
         Watch Video
       </span>
     </Link>
