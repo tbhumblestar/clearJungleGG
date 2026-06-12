@@ -150,10 +150,11 @@ class TimelineAnalyzer(
     }
 
     fun checkPurity(timeline: MatchTimelineDto, participantId: Int, level4Timestamp: Long): Boolean {
-        // Check 1: 킬/데스/어시스트 관여
+        // Check 1: 킬/데스/어시스트 관여 — 4레벨 달성과 동일한 timestamp의 킬(킬 경험치로
+        // 레벨업한 경우)도 오염으로 간주해야 하므로 경계를 포함한다
         for (frame in timeline.info.frames) {
             for (event in frame.events) {
-                if (event.timestamp >= level4Timestamp) break
+                if (event.timestamp > level4Timestamp) break
                 if (event.type == "CHAMPION_KILL") {
                     if (event.killerId == participantId) return false
                     if (event.victimId == participantId) return false
@@ -162,10 +163,12 @@ class TimelineAnalyzer(
             }
         }
 
-        // Check 2 & 3: 4레벨 달성 직전 프레임
-        val frameBeforeLevel4 = findFrameBeforeTimestamp(timeline, level4Timestamp)
-        if (frameBeforeLevel4 != null) {
-            val pf = frameBeforeLevel4.participantFrames[participantId.toString()]
+        // Check 2 & 3: 4레벨 달성 직후 프레임 (누적 스냅샷)
+        // 직전 프레임을 쓰면 스냅샷~4레벨 사이 최대 60초의 오염이 통과한다 (DS-4 보수성 원칙 위반).
+        // 직후 프레임은 4레벨 이후 행동까지 포함될 수 있으나, 오탐 폐기는 원칙상 허용된다.
+        val frameAfterLevel4 = findFrameAtOrAfterTimestamp(timeline, level4Timestamp)
+        if (frameAfterLevel4 != null) {
+            val pf = frameAfterLevel4.participantFrames[participantId.toString()]
             if (pf != null) {
                 if (pf.minionsKilled > 0) return false
                 if ((pf.damageStats?.totalDamageDoneToChampions ?: 0) > 0) return false
@@ -175,13 +178,11 @@ class TimelineAnalyzer(
         return true
     }
 
-    private fun findFrameBeforeTimestamp(timeline: MatchTimelineDto, timestamp: Long): TimelineFrameDto? {
-        var lastFrame: TimelineFrameDto? = null
+    private fun findFrameAtOrAfterTimestamp(timeline: MatchTimelineDto, timestamp: Long): TimelineFrameDto? {
         for (frame in timeline.info.frames) {
-            if (frame.timestamp >= timestamp) return lastFrame
-            lastFrame = frame
+            if (frame.timestamp >= timestamp) return frame
         }
-        return lastFrame
+        return timeline.info.frames.lastOrNull()
     }
 
     private data class Camp(val name: String, val x: Int, val y: Int)

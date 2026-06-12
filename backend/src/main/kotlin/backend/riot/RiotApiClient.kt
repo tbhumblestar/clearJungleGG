@@ -96,19 +96,24 @@ class RiotApiClient(
             .awaitSingle()
 
     private suspend fun <T> callWithRetry(maxRetries: Int = 3, block: suspend () -> T): T {
-        repeat(maxRetries) { attempt ->
+        var attempt = 0
+        while (true) {
             try {
                 return rateLimiter.withRateLimit { block() }
             } catch (e: WebClientResponseException) {
-                if (e.statusCode.value() == 429) {
-                    val retryAfter = e.headers.getFirst("Retry-After")?.toLongOrNull() ?: 10
-                    log.warn("Rate limited (429). Retry-After: ${retryAfter}s, attempt: ${attempt + 1}")
-                    delay(retryAfter * 1000)
+                attempt++
+                val status = e.statusCode.value()
+                val retryable = status == 429 || status >= 500
+                if (!retryable || attempt > maxRetries) throw e
+
+                val waitMs = if (status == 429) {
+                    (e.headers.getFirst("Retry-After")?.toLongOrNull() ?: 10) * 1000
                 } else {
-                    throw e
+                    2000L * attempt // Riot 5xx는 일시 장애가 잦아 짧은 백오프 후 재시도
                 }
+                log.warn("Riot API $status — ${waitMs}ms 후 재시도 ($attempt/$maxRetries)")
+                delay(waitMs)
             }
         }
-        return rateLimiter.withRateLimit { block() }
     }
 }

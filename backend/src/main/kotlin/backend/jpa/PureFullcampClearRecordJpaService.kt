@@ -15,4 +15,8 @@ class PureFullcampClearRecordJpaService(private val pureFullcampClearRecordRepos
     @Transactional(readOnly = true)
     fun findAll(): List<PureFullcampClearRecord> =
         pureFullcampClearRecordRepository.findAll()
+
+    @Transactional(readOnly = true)
+    fun findByMatchRecordIds(matchRecordIds: Collection<Long>): List<PureFullcampClearRecord> =
+        pureFullcampClearRecordRepository.findByMatchRecordIdIn(matchRecordIds)
 }

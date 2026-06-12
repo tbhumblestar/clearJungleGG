@@ -121,6 +121,80 @@ class MatchDetailProcessorTest {
         assertThat(result.savedCount).isEqualTo(2)
     }
 
+    @Test
+    fun `save failure propagates instead of silently dropping the batch`() = runTest {
+        coEvery { riotApiClient.getMatchDetail("KR_1") } returns createNormalMatchDetail()
+        every { jungleMatchRecordJpaService.saveAll(any()) } throws RuntimeException("db down")
+
+        val thrown = runCatching {
+            processor.process(setOf("KR_1"), emptyMap(), championKeyToIdMap)
+        }.exceptionOrNull()
+
+        assertThat(thrown).hasMessage("db down")
+    }
+
+    @Test
+    fun `collect patch versions of processed matches`() = runTest {
+        coEvery { riotApiClient.getMatchDetail("KR_1") } returns createNormalMatchDetail(gameVersion = "16.6.756.9613")
+
+        val result = processor.process(setOf("KR_1"), emptyMap(), championKeyToIdMap)
+
+        assertThat(result.patchVersions).containsExactly("16.6")
+    }
+
+    @Test
+    fun `recoverUnanalyzedMappings rebuilds jungler mappings for interrupted matches`() = runTest {
+        val from = java.time.Instant.ofEpochSecond(1713970800)
+        val to = java.time.Instant.ofEpochSecond(1714057199)
+        val orphanRecords = listOf(
+            savedRecord(id = 10, matchId = "KR_1", championId = "LeeSin", team = "BLUE"),
+            savedRecord(id = 11, matchId = "KR_1", championId = "Graves", team = "RED")
+        )
+        every { jungleMatchRecordJpaService.findUnanalyzed(from, to) } returns orphanRecords
+        coEvery { riotApiClient.getMatchDetail("KR_1") } returns createNormalMatchDetail()
+
+        val recovery = processor.recoverUnanalyzedMappings(from, to, excludeMatchIds = emptySet())
+
+        assertThat(recovery.junglersByMatch).containsKey("KR_1")
+        val mappings = recovery.junglersByMatch["KR_1"]!!
+        assertThat(mappings).hasSize(2)
+        assertThat(mappings.first { it.team == "BLUE" }.puuid).isEqualTo("puuid-jungle-1")
+        assertThat(mappings.first { it.team == "RED" }.puuid).isEqualTo("puuid-jungle-2")
+        assertThat(mappings.map { it.matchRecordId }).containsExactlyInAnyOrder(10L, 11L)
+        assertThat(recovery.patchVersions).containsExactly("16.6")
+    }
+
+    @Test
+    fun `recoverUnanalyzedMappings excludes matches already in current run`() = runTest {
+        val from = java.time.Instant.ofEpochSecond(1713970800)
+        val to = java.time.Instant.ofEpochSecond(1714057199)
+        every { jungleMatchRecordJpaService.findUnanalyzed(from, to) } returns listOf(
+            savedRecord(id = 10, matchId = "KR_1", championId = "LeeSin", team = "BLUE")
+        )
+
+        val recovery = processor.recoverUnanalyzedMappings(from, to, excludeMatchIds = setOf("KR_1"))
+
+        assertThat(recovery.junglersByMatch).isEmpty()
+    }
+
+    private fun savedRecord(id: Long, matchId: String, championId: String, team: String): JungleMatchRecord =
+        JungleMatchRecord(
+            id = id,
+            matchId = matchId,
+            championId = championId,
+            team = team,
+            win = true,
+            opponentChampionId = "Other",
+            runes = "{}",
+            summonerSpells = "11,4",
+            bannedChampions = "[]",
+            patchVersion = "16.6",
+            summonerName = "Player",
+            summonerTag = "KR1",
+            summonerTier = null,
+            gameStartedAt = java.time.Instant.ofEpochSecond(1714000000)
+        )
+
     private fun createMatchDetail(gameDuration: Long = 1800, junglerCount: Int = 2): MatchDetailDto {
         val participants = (1..junglerCount).map { i ->
             ParticipantDto(

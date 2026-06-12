@@ -51,26 +51,45 @@ class MatchCollectionPipeline(
         logMsg("🚀 파이프라인 시작 — $targetDate")
         discordNotifier.send("🚀 **파이프라인 시작** — $targetDate")
 
-        // Step 0: 챔피언 동기화
+        // Step 0: 챔피언 동기화 — 메인 try 진입 전이므로 실패 시에도 FAILED 기록을 남긴다
+        var runLogOrNull: PipelineRunLog? = null
+        val syncResult: ChampionSyncService.SyncResult
+        val patchVersion: String
+        val championKeyToIdMap: Map<Int, String>
+        val championNameNormalizer: Map<String, String>
         var stepStart = System.currentTimeMillis()
-        log.info("[Step0:챔피언 동기화] 시작...")
-        logMsg("🔄 [Step0] 챔피언 동기화 시작...")
-        discordNotifier.send("🔄 [Step0] 챔피언 동기화 시작...")
-        progress(0, "챔피언 동기화", "시작...")
-        val syncResult = championSyncService.sync()
-        val patchVersion = syncResult.patchVersion
-        log.info("[Step0:챔피언 동기화] 완료 — ${elapsedSec(stepStart)}초 소요")
-        logMsg("✅ [Step0] 챔피언 동기화 완료 — ${syncResult.total}개 (패치 $patchVersion), ${elapsedSec(stepStart)}초")
-        discordNotifier.send("✅ [Step0] 챔피언 동기화 완료 — ${syncResult.total}개 (패치 $patchVersion), ${elapsedSec(stepStart)}초")
-        progress(0, "챔피언 동기화", "완료 — ${syncResult.total}개 (패치 $patchVersion)")
+        try {
+            log.info("[Step0:챔피언 동기화] 시작...")
+            logMsg("🔄 [Step0] 챔피언 동기화 시작...")
+            discordNotifier.send("🔄 [Step0] 챔피언 동기화 시작...")
+            progress(0, "챔피언 동기화", "시작...")
+            syncResult = championSyncService.sync()
+            patchVersion = syncResult.patchVersion
+            log.info("[Step0:챔피언 동기화] 완료 — ${elapsedSec(stepStart)}초 소요")
+            logMsg("✅ [Step0] 챔피언 동기화 완료 — ${syncResult.total}개 (패치 $patchVersion), ${elapsedSec(stepStart)}초")
+            discordNotifier.send("✅ [Step0] 챔피언 동기화 완료 — ${syncResult.total}개 (패치 $patchVersion), ${elapsedSec(stepStart)}초")
+            progress(0, "챔피언 동기화", "완료 — ${syncResult.total}개 (패치 $patchVersion)")
 
-        val runLog = withContext(Dispatchers.IO) {
-            pipelineRunLogJpaService.save(PipelineRunLog(targetDate = targetDate, patchVersion = patchVersion))
+            runLogOrNull = withContext(Dispatchers.IO) {
+                pipelineRunLogJpaService.save(PipelineRunLog(targetDate = targetDate, patchVersion = patchVersion))
+            }
+
+            val allChampions = withContext(Dispatchers.IO) { championJpaService.findAll() }
+            championKeyToIdMap = allChampions.associate { it.key to it.id }
+            championNameNormalizer = allChampions.associate { it.id.lowercase() to it.id }
+        } catch (e: Exception) {
+            withContext(Dispatchers.IO) {
+                val failedLog = runLogOrNull ?: PipelineRunLog(targetDate = targetDate, patchVersion = "UNKNOWN")
+                failedLog.status = PipelineRunLog.Status.FAILED
+                failedLog.errorMessage = e.message?.take(1000)
+                failedLog.finishedAt = Instant.now()
+                pipelineRunLogJpaService.save(failedLog)
+            }
+            logMsg("❌ 파이프라인 실패 (Step0) — ${e.message?.take(200)}")
+            discordNotifier.send("❌ **파이프라인 실패** — $targetDate (Step0 챔피언 동기화)\n• 에러: ${e.message?.take(200)}")
+            throw e
         }
-
-        val allChampions = withContext(Dispatchers.IO) { championJpaService.findAll() }
-        val championKeyToIdMap = allChampions.associate { it.key to it.id }
-        val championNameNormalizer = allChampions.associate { it.id.lowercase() to it.id }
+        val runLog = runLogOrNull
 
         try {
             // Step 1: 유저 풀 수집
@@ -115,13 +134,24 @@ class MatchCollectionPipeline(
             discordNotifier.send("✅ [Step3] 매치 상세 처리 완료 — 저장 ${processResult.savedCount}건, 리메이크 ${processResult.skippedRemake}, ${elapsedMin(stepStart)}")
             progress(3, "매치 상세 처리", "완료 — 저장 ${processResult.savedCount}건")
 
-            // Step 4: 타임라인 분석
+            // Step 4: 타임라인 분석 — 이전 실행이 중단되어 startPosition이 비어 있는
+            // 동일 일자 매치를 복구 대상으로 합류시킨다 (Step 2 중복 제거로 영구 누락되는 것 방지)
             stepStart = System.currentTimeMillis()
-            log.info("[Step4:타임라인 분석] 시작 — ${processResult.junglersByMatch.size}경기 대상")
-            logMsg("🔄 [Step4] 타임라인 분석 시작 — ${processResult.junglersByMatch.size}경기 대상")
-            discordNotifier.send("🔄 [Step4] 타임라인 분석 시작 — ${processResult.junglersByMatch.size}경기 대상")
-            progress(4, "타임라인 분석", "시작 — ${processResult.junglersByMatch.size}경기 대상")
-            val timelineResult = timelineAnalyzer.analyze(processResult.junglersByMatch)
+            val recovery = matchDetailProcessor.recoverUnanalyzedMappings(
+                Instant.ofEpochSecond(startOfDay),
+                Instant.ofEpochSecond(endOfDay),
+                processResult.junglersByMatch.keys
+            )
+            if (recovery.junglersByMatch.isNotEmpty()) {
+                logMsg("♻️ [Step4] 이전 중단 매치 ${recovery.junglersByMatch.size}건 복구 대상 포함")
+                discordNotifier.send("♻️ [Step4] 이전 중단 매치 ${recovery.junglersByMatch.size}건 복구 대상 포함")
+            }
+            val junglersByMatch = processResult.junglersByMatch + recovery.junglersByMatch
+            log.info("[Step4:타임라인 분석] 시작 — ${junglersByMatch.size}경기 대상")
+            logMsg("🔄 [Step4] 타임라인 분석 시작 — ${junglersByMatch.size}경기 대상")
+            discordNotifier.send("🔄 [Step4] 타임라인 분석 시작 — ${junglersByMatch.size}경기 대상")
+            progress(4, "타임라인 분석", "시작 — ${junglersByMatch.size}경기 대상")
+            val timelineResult = timelineAnalyzer.analyze(junglersByMatch)
             log.info("[Step4:타임라인 분석] 완료 — ${elapsedSec(stepStart)}초 소요")
             logMsg("✅ [Step4] 타임라인 분석 완료 — 클리어 기록 ${timelineResult.clearRecordsCreated}건, ${elapsedMin(stepStart)}")
             discordNotifier.send("✅ [Step4] 타임라인 분석 완료 — 클리어 기록 ${timelineResult.clearRecordsCreated}건, ${elapsedMin(stepStart)}")
@@ -133,7 +163,9 @@ class MatchCollectionPipeline(
             logMsg("🔄 [Step5] 통계 집계 시작...")
             discordNotifier.send("🔄 [Step5] 통계 집계 시작...")
             progress(5, "통계 집계", "시작...")
-            val statsResult = statsAggregator.aggregate()
+            // 이번 실행에서 데이터가 변경된 패치만 재집계 (전체 재집계는 데이터 증가에 비례해 메모리/시간 낭비)
+            val targetPatches = processResult.patchVersions + recovery.patchVersions
+            val statsResult = statsAggregator.aggregate(targetPatches)
             log.info("[Step5:통계 집계] 완료 — ${elapsedSec(stepStart)}초 소요")
             logMsg("✅ [Step5] 통계 집계 완료 — 통계 ${statsResult.statsCount}, 상성 ${statsResult.matchupCount}, 클리어 ${statsResult.clearStatsCount}, ${elapsedMin(stepStart)}")
             discordNotifier.send("✅ [Step5] 통계 집계 완료 — 통계 ${statsResult.statsCount}, 상성 ${statsResult.matchupCount}, 클리어 ${statsResult.clearStatsCount}, ${elapsedMin(stepStart)}")

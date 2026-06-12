@@ -32,7 +32,7 @@ class StatsAggregatorTest {
             createRecord(3, "KR_2", "LeeSin", "Nidalee", false, "16.6"),
             createRecord(4, "KR_2", "Nidalee", "LeeSin", true, "16.6")
         )
-        every { pureFullcampClearRecordJpaService.findAll() } returns emptyList()
+        every { pureFullcampClearRecordJpaService.findByMatchRecordIds(any()) } returns emptyList()
 
         val statsSlot = slot<List<ChampionStats>>()
         every { statsJpaService.replaceChampionStats("16.6", capture(statsSlot)) } just Runs
@@ -53,7 +53,7 @@ class StatsAggregatorTest {
             createRecord(1, "KR_1", "LeeSin", "Graves", true, "16.6", """["Nidalee","Hecarim"]"""),
             createRecord(2, "KR_1", "Graves", "LeeSin", false, "16.6", """["Nidalee","Hecarim"]""")
         )
-        every { pureFullcampClearRecordJpaService.findAll() } returns emptyList()
+        every { pureFullcampClearRecordJpaService.findByMatchRecordIds(any()) } returns emptyList()
 
         val statsSlot = slot<List<ChampionStats>>()
         every { statsJpaService.replaceChampionStats("16.6", capture(statsSlot)) } just Runs
@@ -72,7 +72,7 @@ class StatsAggregatorTest {
             createRecord(1, "KR_1", "LeeSin", "Graves", true, "16.6"),
             createRecord(2, "KR_1", "Graves", "LeeSin", false, "16.6")
         )
-        every { pureFullcampClearRecordJpaService.findAll() } returns emptyList()
+        every { pureFullcampClearRecordJpaService.findByMatchRecordIds(any()) } returns emptyList()
 
         val matchupSlot = slot<List<ChampionMatchup>>()
         every { statsJpaService.replaceChampionMatchups("16.6", capture(matchupSlot)) } just Runs
@@ -98,7 +98,7 @@ class StatsAggregatorTest {
             createRecord(3, "KR_2", "LeeSin", "Nidalee", false, "16.6", startPosition = "RED_BUFF", team = "BLUE"),
             createRecord(4, "KR_2", "Nidalee", "LeeSin", true, "16.6", startPosition = "RED_BUFF", team = "RED")
         )
-        every { pureFullcampClearRecordJpaService.findAll() } returns listOf(
+        every { pureFullcampClearRecordJpaService.findByMatchRecordIds(any()) } returns listOf(
             PureFullcampClearRecord(id = 1, matchRecordId = 1, clearTimeMs = 200000),
             PureFullcampClearRecord(id = 2, matchRecordId = 3, clearTimeMs = 190000)
         )
@@ -123,7 +123,7 @@ class StatsAggregatorTest {
         every { jungleMatchRecordJpaService.findByPatchVersion("16.6") } returns listOf(
             createRecord(1, "KR_1", "LeeSin", "Graves", true, "16.6", startPosition = null, team = "BLUE")
         )
-        every { pureFullcampClearRecordJpaService.findAll() } returns listOf(
+        every { pureFullcampClearRecordJpaService.findByMatchRecordIds(any()) } returns listOf(
             PureFullcampClearRecord(id = 1, matchRecordId = 1, clearTimeMs = 200000)
         )
 
@@ -143,7 +143,7 @@ class StatsAggregatorTest {
             createRecord(2, "KR_2", "LeeSin", "Nidalee", true, "16.6", startPosition = "BLUE_BUFF", team = "BLUE"),
             createRecord(3, "KR_3", "LeeSin", "Graves", false, "16.6", startPosition = "RED_BUFF", team = "RED")
         )
-        every { pureFullcampClearRecordJpaService.findAll() } returns listOf(
+        every { pureFullcampClearRecordJpaService.findByMatchRecordIds(any()) } returns listOf(
             PureFullcampClearRecord(id = 1, matchRecordId = 1, clearTimeMs = 200000),
             PureFullcampClearRecord(id = 2, matchRecordId = 2, clearTimeMs = 210000),
             PureFullcampClearRecord(id = 3, matchRecordId = 3, clearTimeMs = 195000)
@@ -168,6 +168,38 @@ class StatsAggregatorTest {
         val redRedBuff = clearStats.find { it.team == "RED" && it.startPosition == "RED_BUFF" }!!
         assertThat(redRedBuff.startCount).isEqualTo(1)
         assertThat(redRedBuff.totalGames).isEqualTo(1)
+    }
+
+    @Test
+    fun `aggregate with targetPatches only aggregates the given patches`() = runTest {
+        every { jungleMatchRecordJpaService.findByPatchVersion("16.6") } returns listOf(
+            createRecord(1, "KR_1", "LeeSin", "Graves", true, "16.6")
+        )
+        every { pureFullcampClearRecordJpaService.findByMatchRecordIds(any()) } returns emptyList()
+
+        val result = aggregator.aggregate(targetPatches = listOf("16.6"))
+
+        assertThat(result.patchVersions).containsExactly("16.6")
+        // 전체 패치 조회는 호출되지 않아야 함
+        verify(exactly = 0) { jungleMatchRecordJpaService.findDistinctPatchVersions() }
+    }
+
+    @Test
+    fun `aggregate excludes UNKNOWN start position from clear stats`() = runTest {
+        every { jungleMatchRecordJpaService.findDistinctPatchVersions() } returns listOf("16.6")
+        every { jungleMatchRecordJpaService.findByPatchVersion("16.6") } returns listOf(
+            createRecord(1, "KR_1", "LeeSin", "Graves", true, "16.6", startPosition = "UNKNOWN", team = "BLUE")
+        )
+        every { pureFullcampClearRecordJpaService.findByMatchRecordIds(any()) } returns listOf(
+            PureFullcampClearRecord(id = 1, matchRecordId = 1, clearTimeMs = 200000)
+        )
+
+        val clearStatsSlot = slot<List<ChampionClearStats>>()
+        every { statsJpaService.replaceChampionClearStats("16.6", capture(clearStatsSlot)) } just Runs
+
+        aggregator.aggregate()
+
+        assertThat(clearStatsSlot.captured).isEmpty()
     }
 
     private fun createRecord(

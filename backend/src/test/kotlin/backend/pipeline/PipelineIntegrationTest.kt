@@ -330,8 +330,8 @@ class PipelineIntegrationTest {
               {"type":"LEVEL_UP","timestamp":$lvl4Time,"participantId":1,"level":4},
               {"type":"LEVEL_UP","timestamp":$lvl4Time,"participantId":6,"level":4}
             ],"participantFrames":{
-              "1":{"participantId":1,"position":{"x":5000,"y":5000},"level":4,"minionsKilled":0,"damageStats":{"totalDamageDoneToChampions":0}},
-              "6":{"participantId":6,"position":{"x":9000,"y":9000},"level":4,"minionsKilled":0,"damageStats":{"totalDamageDoneToChampions":0}}
+              "1":{"participantId":1,"position":{"x":5000,"y":5000},"level":4,"minionsKilled":$j1Frame2Minions,"damageStats":{"totalDamageDoneToChampions":$j1Frame2Damage}},
+              "6":{"participantId":6,"position":{"x":9000,"y":9000},"level":4,"minionsKilled":$j6Frame2Minions,"damageStats":{"totalDamageDoneToChampions":$j6Frame2Damage}}
             }}
           ]
         }}""".trimIndent()

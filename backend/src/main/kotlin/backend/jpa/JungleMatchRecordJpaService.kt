@@ -31,4 +31,8 @@ class JungleMatchRecordJpaService(private val jungleMatchRecordRepository: Jungl
     @Transactional(readOnly = true)
     fun findByPatchVersion(patchVersion: String): List<JungleMatchRecord> =
         jungleMatchRecordRepository.findByPatchVersion(patchVersion)
+
+    @Transactional(readOnly = true)
+    fun findUnanalyzed(from: java.time.Instant, to: java.time.Instant): List<JungleMatchRecord> =
+        jungleMatchRecordRepository.findByStartPositionIsNullAndGameStartedAtBetween(from, to)
 }

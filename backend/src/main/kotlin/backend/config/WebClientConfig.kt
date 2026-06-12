@@ -14,11 +14,6 @@ class WebClientConfig(private val props: RiotApiProperties) {
         .codecs { it.defaultCodecs().maxInMemorySize(5 * 1024 * 1024) }
         .build()
 
-    private fun riotTokenFilter() =
-        { request: ClientRequest, next: (ClientRequest) -> org.reactivestreams.Publisher<org.springframework.web.reactive.function.client.ClientResponse> ->
-            next(ClientRequest.from(request).header("X-Riot-Token", props.apiKey).build())
-        }
-
     @Bean
     @Qualifier("krWebClient")
     fun krWebClient(): WebClient =
@@ -27,6 +22,8 @@ class WebClientConfig(private val props: RiotApiProperties) {
             .filter { request, next ->
                 next.exchange(ClientRequest.from(request).header("X-Riot-Token", props.apiKey).build())
             }
+            // 그랜드마스터 리그 응답(~700명)이 기본 256KB 버퍼에 근접할 수 있음
+            .exchangeStrategies(largeBufferStrategies)
             .build()
 
     @Bean

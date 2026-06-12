@@ -8,6 +8,8 @@ import backend.pipeline.PipelineJobManager
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
@@ -63,11 +65,13 @@ class PipelineController(
         @Parameter(description = "조회 대상 날짜 (ISO 형식)", example = "2026-05-23")
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) date: LocalDate
     ): StatusResponse {
-        val logs = pipelineRunLogJpaService.findByTargetDate(date)
+        // 블로킹 JPA는 이벤트 루프에서 직접 호출하지 않는다 (4_BACKEND_IMPLEMENTATION 규칙 1)
+        val logs = withContext(Dispatchers.IO) { pipelineRunLogJpaService.findByTargetDate(date) }
         val latest = logs.firstOrNull()
         return StatusResponse(
             targetDate = date,
-            completed = latest?.status == PipelineRunLog.Status.SUCCESS,
+            // 한 번이라도 성공했으면 해당 일자 데이터는 적재된 것 — 이후 재실행 실패가 성공을 가리지 않게 함
+            completed = logs.any { it.status == PipelineRunLog.Status.SUCCESS },
             latestRun = latest?.let { RunSummary.from(it) },
             totalRuns = logs.size
         )
@@ -82,7 +86,7 @@ class PipelineController(
         @Parameter(description = "조회 건수 (기본 20)")
         @RequestParam(required = false, defaultValue = "20") limit: Int
     ): List<RunSummary> {
-        return pipelineRunLogJpaService.findAll()
+        return withContext(Dispatchers.IO) { pipelineRunLogJpaService.findAll() }
             .take(limit)
             .map { RunSummary.from(it) }
     }

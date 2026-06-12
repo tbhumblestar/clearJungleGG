@@ -2,6 +2,7 @@ package backend.pipeline
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -16,16 +17,19 @@ class PipelineJobManager(
     private val pipeline: MatchCollectionPipeline
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val scope = CoroutineScope(Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val currentJob = AtomicReference<PipelineJob?>(null)
     private val queue = ConcurrentLinkedQueue<PipelineJob>()
+
+    // submit/완료 처리의 check-then-act(큐 크기, 중복 날짜, 다음 작업 승격)를 원자적으로 묶는다
+    private val lock = Any()
 
     companion object {
         const val MAX_QUEUE_SIZE = 5
     }
 
-    fun submit(targetDate: LocalDate): PipelineJob {
+    fun submit(targetDate: LocalDate): PipelineJob = synchronized(lock) {
         val totalPending = queue.size + (if (currentJob.get() != null) 1 else 0)
         if (totalPending >= MAX_QUEUE_SIZE) {
             throw QueueFullException("대기 큐가 가득 찼습니다 (최대 ${MAX_QUEUE_SIZE}개)")
@@ -48,7 +52,7 @@ class PipelineJobManager(
             log.info("[JobManager] 큐에 추가: ${job.jobId} ($targetDate), 대기 ${queue.size}개")
         }
 
-        return job
+        job
     }
 
     fun getCurrentJob(): PipelineJob? = currentJob.get()
@@ -86,18 +90,17 @@ class PipelineJobManager(
                 log.error("[JobManager] 실행 실패: ${job.jobId}", e)
             } finally {
                 job.finishedAt = Instant.now()
-                currentJob.set(null)
-                processNext()
+                finishAndStartNext()
             }
         }
     }
 
-    private fun processNext() {
-        val next = queue.poll() ?: return
-        if (currentJob.compareAndSet(null, next)) {
+    private fun finishAndStartNext() {
+        synchronized(lock) {
+            currentJob.set(null)
+            val next = queue.poll() ?: return
+            currentJob.set(next)
             startJob(next)
-        } else {
-            queue.add(next)
         }
     }
 
@@ -107,15 +110,17 @@ class PipelineJobManager(
 
 enum class JobStatus { QUEUED, RUNNING, SUCCESS, FAILED }
 
+// 파이프라인 코루틴이 쓰고 HTTP 핸들러 스레드가 읽으므로 가변 필드는 @Volatile로 가시성을 보장한다
 class PipelineJob(
     val jobId: String,
-    val targetDate: LocalDate,
-    var status: JobStatus = JobStatus.RUNNING,
-    var currentStep: Int? = null,
-    var stepName: String? = null,
-    var progress: String? = null,
-    var lastLog: String? = null,
-    val createdAt: Instant = Instant.now(),
-    var startedAt: Instant? = Instant.now(),
-    var finishedAt: Instant? = null
-)
+    val targetDate: LocalDate
+) {
+    @Volatile var status: JobStatus = JobStatus.RUNNING
+    @Volatile var currentStep: Int? = null
+    @Volatile var stepName: String? = null
+    @Volatile var progress: String? = null
+    @Volatile var lastLog: String? = null
+    val createdAt: Instant = Instant.now()
+    @Volatile var startedAt: Instant? = Instant.now()
+    @Volatile var finishedAt: Instant? = null
+}

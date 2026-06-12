@@ -25,10 +25,13 @@ class StatsAggregator(
 
     data class AggregationResult(val patchVersions: List<String>, val statsCount: Int, val matchupCount: Int, val clearStatsCount: Int)
 
-    suspend fun aggregate(): AggregationResult {
-        val patchVersions = withContext(Dispatchers.IO) {
-            jungleMatchRecordJpaService.findDistinctPatchVersions()
-        }
+    /**
+     * @param targetPatches 이번 실행에서 데이터가 변경된 패치만 집계할 때 지정.
+     *                      null이면 전체 패치 재집계 (수동 전체 재계산용).
+     */
+    suspend fun aggregate(targetPatches: Collection<String>? = null): AggregationResult {
+        val patchVersions = targetPatches?.distinct()
+            ?: withContext(Dispatchers.IO) { jungleMatchRecordJpaService.findDistinctPatchVersions() }
 
         var totalStats = 0
         var totalMatchups = 0
@@ -36,17 +39,19 @@ class StatsAggregator(
 
         log.info("[Step5:통계 집계] 시작 — 패치버전: $patchVersions")
 
-        val allClearRecords = withContext(Dispatchers.IO) {
-            pureFullcampClearRecordJpaService.findAll()
-        }
-        val clearRecordsByMatchRecordId = allClearRecords.associateBy { it.matchRecordId }
-
         for (patchVersion in patchVersions) {
             val records = withContext(Dispatchers.IO) {
                 jungleMatchRecordJpaService.findByPatchVersion(patchVersion)
             }
 
             if (records.isEmpty()) continue
+
+            // 클리어 기록은 전체가 아닌 해당 패치의 매치 기록에 연결된 것만 조회 (메모리 상한)
+            val clearRecordsByMatchRecordId = withContext(Dispatchers.IO) {
+                records.map { it.id }.chunked(1000).flatMap { chunk ->
+                    pureFullcampClearRecordJpaService.findByMatchRecordIds(chunk)
+                }
+            }.associateBy { it.matchRecordId }
 
             // champion_stats 집계
             val stats = aggregateChampionStats(records, patchVersion)
@@ -122,7 +127,8 @@ class StatsAggregator(
     ): List<ChampionClearStats> {
         val now = Instant.now()
 
-        val recordsWithStartPosition = records.filter { it.startPosition != null }
+        // UNKNOWN(좌표 판별 불가)은 시작 캠프로서 의미가 없으므로 클리어 통계에서 제외
+        val recordsWithStartPosition = records.filter { it.startPosition != null && it.startPosition != "UNKNOWN" }
 
         // 시작 위치 비율 계산 (전체 경기 기반)
         val totalGamesByChampionTeam = recordsWithStartPosition

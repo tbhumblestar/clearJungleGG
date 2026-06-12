@@ -6,6 +6,12 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      # Supabase free tier는 직접 연결 상한이 작아 기본값(10) 과점유를 피한다
+      maximum-pool-size: 5
+      minimum-idle: 2
+      keepalive-time: 300000
+      max-lifetime: 1700000
   jpa:
     hibernate:
       ddl-auto: validate
@@ -26,12 +32,13 @@ admin:
 discord:
   webhook-url: ${DISCORD_WEBHOOK_URL:}
 
+# 기본값 false (fail-close) — 로컬에서 Swagger를 쓰려면 SWAGGER_ENABLED=true 를 명시할 것
 springdoc:
   swagger-ui:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED:false}
     use-root-path: true
   api-docs:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED:false}
 
 server:
   port: 8080

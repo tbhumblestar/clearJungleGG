@@ -3,6 +3,7 @@ package backend.domain.match
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.Instant
 
 interface JungleMatchRecordRepository : JpaRepository<JungleMatchRecord, Long> {
 
@@ -15,4 +16,6 @@ interface JungleMatchRecordRepository : JpaRepository<JungleMatchRecord, Long> {
     fun findDistinctPatchVersions(): List<String>
 
     fun findByPatchVersion(patchVersion: String): List<JungleMatchRecord>
+
+    fun findByStartPositionIsNullAndGameStartedAtBetween(from: Instant, to: Instant): List<JungleMatchRecord>
 }

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.web.reactive.function.client.WebClient
+import org.springframework.web.reactive.function.client.WebClientResponseException
 
 class RiotApiClientTest {
 
@@ -96,6 +97,41 @@ class RiotApiClientTest {
 
         assertThat(result.metadata.matchId).isEqualTo("KR_7001")
         assertThat(mockServer.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `getMatchDetail throws after exhausting 429 retries`() = runTest {
+        repeat(4) {
+            mockServer.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
+        }
+
+        val thrown = runCatching { client.getMatchDetail("KR_7001") }.exceptionOrNull()
+
+        assertThat(thrown).isInstanceOf(WebClientResponseException::class.java)
+        assertThat((thrown as WebClientResponseException).statusCode.value()).isEqualTo(429)
+        // 최초 1회 + 재시도 3회 = 총 4회 후 포기
+        assertThat(mockServer.requestCount).isEqualTo(4)
+    }
+
+    @Test
+    fun `getMatchDetail retries on 5xx and succeeds`() = runTest {
+        mockServer.enqueue(MockResponse().setResponseCode(503))
+        mockServer.enqueue(jsonResponse(readFixture("match_detail.json")))
+
+        val result = client.getMatchDetail("KR_7001")
+
+        assertThat(result.metadata.matchId).isEqualTo("KR_7001")
+        assertThat(mockServer.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `getMatchDetail does not retry on 404`() = runTest {
+        mockServer.enqueue(MockResponse().setResponseCode(404))
+
+        val thrown = runCatching { client.getMatchDetail("KR_7001") }.exceptionOrNull()
+
+        assertThat(thrown).isInstanceOf(WebClientResponseException::class.java)
+        assertThat(mockServer.requestCount).isEqualTo(1)
     }
 
     @Test

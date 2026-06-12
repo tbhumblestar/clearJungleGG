@@ -33,7 +33,8 @@ class MatchDetailProcessor(
         val skippedRemake: Int,
         val skippedNoJungler: Int,
         val errors: Int,
-        val junglersByMatch: Map<String, List<JunglerMapping>>
+        val junglersByMatch: Map<String, List<JunglerMapping>>,
+        val patchVersions: Set<String> = emptySet()
     )
 
     suspend fun process(
@@ -48,6 +49,7 @@ class MatchDetailProcessor(
         var errors = 0
         val batch = mutableListOf<Pair<JungleMatchRecord, String>>() // record + puuid
         val allJunglersByMatch = mutableMapOf<String, List<JunglerMapping>>()
+        val patchVersions = mutableSetOf<String>()
 
         log.info("[Step3:매치 상세 처리] 시작 — ${matchIds.size}경기")
 
@@ -68,6 +70,7 @@ class MatchDetailProcessor(
 
                 val recordsWithPuuid = createMatchRecords(detail, junglers, userPool, championKeyToIdMap, championNameNormalizer)
                 batch.addAll(recordsWithPuuid)
+                recordsWithPuuid.firstOrNull()?.let { patchVersions.add(it.first.patchVersion) }
 
                 if (batch.size >= SAVE_BATCH_SIZE) {
                     val saved = saveBatchAndCollectMappings(batch, allJunglersByMatch)
@@ -93,7 +96,7 @@ class MatchDetailProcessor(
         }
 
         log.info("[Step3:매치 상세 처리] 완료 — 저장: $savedCount, 리메이크: $skippedRemake, 정글러없음: $skippedNoJungler, 에러: $errors")
-        return ProcessResult(savedCount, skippedRemake, skippedNoJungler, errors, allJunglersByMatch)
+        return ProcessResult(savedCount, skippedRemake, skippedNoJungler, errors, allJunglersByMatch, patchVersions)
     }
 
     private fun createMatchRecords(
@@ -160,27 +163,66 @@ class MatchDetailProcessor(
             .filter { it > 0 }
             .mapNotNull { championKeyToIdMap[it] }
 
+    // 저장 실패는 삼키지 않고 전파한다 — 삼키면 호출부가 batch.clear()로 최대 50경기를
+    // 조용히 유실하고 파이프라인은 성공으로 보고된다. 실패 시 FAILED 처리 후 재실행하면
+    // recoverUnanalyzedMappings 경로로 복구된다.
     private suspend fun saveBatchAndCollectMappings(
         batch: List<Pair<JungleMatchRecord, String>>,
         allJunglersByMatch: MutableMap<String, List<JunglerMapping>>
     ): Int =
         withContext(Dispatchers.IO) {
+            val records = batch.map { it.first }
+            val puuids = batch.map { it.second }
+            val saved = jungleMatchRecordJpaService.saveAll(records)
+
+            saved.forEachIndexed { i, record ->
+                val puuid = puuids[i]
+                val mapping = JunglerMapping(record.id, puuid, record.team)
+                val matchMappings = allJunglersByMatch.getOrDefault(record.matchId, emptyList())
+                allJunglersByMatch[record.matchId] = matchMappings + mapping
+            }
+
+            saved.size
+        }
+
+    data class RecoveryResult(
+        val junglersByMatch: Map<String, List<JunglerMapping>>,
+        val patchVersions: Set<String>
+    )
+
+    /**
+     * 이전 실행이 Step 4 전에 중단되어 startPosition이 기록되지 못한 매치를 재분석 대상으로 복구한다.
+     * (Step 2의 중복 제거가 이미 저장된 매치를 제외하므로, 이 경로가 없으면 영구 누락된다.)
+     */
+    suspend fun recoverUnanalyzedMappings(
+        gameStartFrom: Instant,
+        gameStartTo: Instant,
+        excludeMatchIds: Set<String>
+    ): RecoveryResult {
+        val unanalyzed = withContext(Dispatchers.IO) {
+            jungleMatchRecordJpaService.findUnanalyzed(gameStartFrom, gameStartTo)
+        }.filter { it.matchId !in excludeMatchIds }
+
+        if (unanalyzed.isEmpty()) return RecoveryResult(emptyMap(), emptySet())
+
+        val byMatch = unanalyzed.groupBy { it.matchId }
+        log.info("[Step4:복구] startPosition 미기록 매치 ${byMatch.size}건 재분석 대상에 포함")
+
+        val result = mutableMapOf<String, List<JunglerMapping>>()
+        for ((matchId, records) in byMatch) {
             try {
-                val records = batch.map { it.first }
-                val puuids = batch.map { it.second }
-                val saved = jungleMatchRecordJpaService.saveAll(records)
-
-                saved.forEachIndexed { i, record ->
-                    val puuid = puuids[i]
-                    val mapping = JunglerMapping(record.id, puuid, record.team)
-                    val matchMappings = allJunglersByMatch.getOrDefault(record.matchId, emptyList())
-                    allJunglersByMatch[record.matchId] = matchMappings + mapping
+                val detail = riotApiClient.getMatchDetail(matchId)
+                val junglersByTeam = detail.info.participants
+                    .filter { it.teamPosition == "JUNGLE" }
+                    .associateBy { if (it.teamId == 100) "BLUE" else "RED" }
+                val mappings = records.mapNotNull { record ->
+                    junglersByTeam[record.team]?.let { JunglerMapping(record.id, it.puuid, record.team) }
                 }
-
-                saved.size
+                if (mappings.isNotEmpty()) result[matchId] = mappings
             } catch (e: Exception) {
-                log.error("Failed to save batch of ${batch.size} records", e)
-                0
+                log.warn("[Step4:복구] 매치 상세 재조회 실패: $matchId — ${e.message}")
             }
         }
+        return RecoveryResult(result, unanalyzed.map { it.patchVersion }.toSet())
+    }
 }
