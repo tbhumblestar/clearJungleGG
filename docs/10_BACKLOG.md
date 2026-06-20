@@ -137,3 +137,44 @@
   2. 유저별 모스트 챔피언 조회 API
   3. 챔피언이 티어 엠블럼을 칠하는 축하 애니메이션 구현
   4. 티어별 색상 매핑 (아이언→회색, 브론즈→갈색, 실버→은색, 골드→금색, …)
+
+---
+
+## [BACKLOG-012] schema.sql에 pipeline_run_log 반영 **(개발자 직접)**
+* **카테고리:** 백엔드 / DB 스키마
+* **출처:** 코드 재검토 P1-5 (`11_CODE_REVIEW_2026-06.md`)
+* **설명:** `PipelineRunLog` 엔티티와 테스트 스키마(`src/test/resources/schema.sql:73`)에는 있으나 운영 SSOT인 `backend/sql/schema.sql`(6개 테이블)에는 `pipeline_run_log`가 없다. 운영 DB에는 수동 생성되어 있어 동작하지만, schema.sql만으로는 환경 재현이 불가능하다.
+* **필요 작업:**
+  1. 개발자가 직접 `backend/sql/schema.sql`에 `pipeline_run_log` DDL 추가 (CLAUDE.md 규칙상 DDL/SQL은 개발자 수행)
+  2. `target_date` 인덱스 포함 권장 (`findByTargetDateOrderByStartedAtDesc` 사용 중)
+
+---
+
+## [BACKLOG-013] 순수성 기준 강화 이전 데이터 재검증 결정
+* **카테고리:** 백엔드 / 데이터 정합성
+* **출처:** 코드 재검토 P1-1 (`11_CODE_REVIEW_2026-06.md`)
+* **설명:** 순수성 검증을 "4레벨 직후 프레임 + 동시 타임스탬프 킬 포함"으로 강화하기 이전에 적재된 `pure_fullcamp_clear_record`에는 느슨한 기준을 통과한 오염 기록이 섞여 있을 수 있다. 리더보드 품질에 직접 영향.
+* **필요 작업:**
+  1. 영향 범위 파악 (강화 이전 적재 기록 건수/기간)
+  2. 과거 일자 재실행으로 재검증할지, 기존 데이터를 유지할지 결정
+  3. 재실행 시 — 복구 경로(startPosition 미기록 재분석)와 별개로 기존 클리어 기록 정리 방식 검토
+
+---
+
+## [BACKLOG-014] jsonb 컬럼 @JdbcTypeCode 명시
+* **카테고리:** 백엔드 / DB
+* **출처:** 코드 재검토 P2-7 (`11_CODE_REVIEW_2026-06.md`)
+* **설명:** `Champion.championHistory`, `JungleMatchRecord.runes`/`bannedChampions`가 `columnDefinition = "jsonb"` + String 타입인데 `@JdbcTypeCode(SqlTypes.JSON)`이 없다. 동작이 `DB_URL`의 `stringtype=unspecified` 파라미터에 숨어 의존할 가능성이 있어, URL 교체 시 INSERT가 전부 깨질 위험.
+* **주의:** 테스트 H2 스키마가 json 컬럼을 TEXT로 정의 중이라 어노테이션 추가 시 테스트 호환성이 깨질 수 있음. 운영 `DB_URL`의 `stringtype` 확인 후 테스트 스키마와 함께 전환해야 함.
+
+---
+
+## [BACKLOG-015] 코드 재검토 P3 잔여 항목
+* **카테고리:** 프론트엔드 / 문서 / 인프라
+* **출처:** 코드 재검토 P3 (`11_CODE_REVIEW_2026-06.md`)
+* **설명:** 우선순위 낮은 잔여 정리 항목 모음.
+* **필요 작업:**
+  1. (프론트) `next/font/google`로 폰트 전환 — 현재 `layout.tsx` `<link>` 직접 로드(lint 경고 2건), 시각 회귀 위험 있어 확인 필요
+  2. (프론트) GNB의 Champions/Leaderboards가 모두 `href="/"` — Leaderboards 미구현이면 숨김/비활성, 제품 결정 필요
+  3. (문서) `5_DEPLOYMENT_ARCHITECTURE.md`의 "Ubuntu 26.04" 표기 — 실제 EC2 OS 확인 후 정정
+  4. (문서) `8_LOL_DOMAIN_KNOWLEDGE.md`의 "돌거인"/"돌거북" 중복 의심 — 도메인 사실 확인 후 정리
