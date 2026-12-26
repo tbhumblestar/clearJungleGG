@@ -59,6 +59,7 @@
 | `5_DEPLOYMENT_ARCHITECTURE.md` | 인프라 및 배포 설계서 | 배포 환경 변경, 인프라 확장 시 |
 | `6_RIOT_API_GUIDE.md` | Riot API 가이드 | 챔피언 이미지 URL, 데이터 파이프라인 구현 시 |
 | `8_LOL_DOMAIN_KNOWLEDGE.md` | LoL 도메인 지식 (스폰 타임, 게임 메커니즘 등) | 타임라인 분석 기준값, 정글 캠프 관련 로직 구현 시 |
+| `12_REPLAY_RECORDING.md` | 리플레이 녹화 설계 및 실험 절차 | Phase 3, `recorder/`(윈도우 녹화 프로그램) 작업 시 |
 | `9_DATA_STRATEGY.md` | 데이터 전략서 (수집, 정제, 저장 기준) | 백엔드 데이터 로직 구현, 새로운 데이터 수집 항목 추가 시 |
 | `frontend/DESIGN_SYSTEM.md` | 디자인 시스템 및 컴포넌트 셋 | UI 수정, 새 컴포넌트 구현 시. Stitch 등 외부 AI 도구에게도 이 문서를 제공할 것 |
 

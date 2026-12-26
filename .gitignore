@@ -45,3 +45,8 @@ next-env.d.ts
 # dev guide (접속 정보 포함)
 DEV_GUIDE.md
 
+
+# recorder (리플레이, 녹화 영상)
+*.rofl
+*.mp4
+*.mkv
