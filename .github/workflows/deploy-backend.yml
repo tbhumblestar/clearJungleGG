@@ -53,12 +53,15 @@ jobs:
         run: |
           set -a; source /opt/jungleclear/backend.env 2>/dev/null || true; set +a
           for i in $(seq 1 120); do
+            : > /tmp/current_job.json
+            CURL_EXIT=0
             CODE=$(curl -s -o /tmp/current_job.json -w "%{http_code}" --max-time 5 \
               -H "X-Admin-Key: ${ADMIN_API_KEY:-}" \
-              http://localhost:8080/api/v1/admin/pipeline/job/current || echo 000)
+              http://localhost:8080/api/v1/admin/pipeline/job/current) || CURL_EXIT=$?
             BODY=$(cat /tmp/current_job.json 2>/dev/null || true)
 
-            if [ "$CODE" = "000" ]; then
+            # 7 = 연결 거부. 타임아웃(28)은 서버가 바쁜 것일 수 있으므로 꺼진 것으로 보지 않고 다시 확인한다
+            if [ "$CURL_EXIT" = "7" ]; then
               echo "서비스 미기동 상태 — 죽일 파이프라인 없음, 배포 진행"
               exit 0
             fi
@@ -66,15 +69,15 @@ jobs:
               echo "::error::어드민 인증 실패 — EC2 backend.env에 ADMIN_API_KEY가 설정되어 있는지 확인 필요"
               exit 1
             fi
-            if [ "$CODE" = "200" ] && { [ -z "$BODY" ] || [ "$BODY" = "null" ]; }; then
+            if [ "$CURL_EXIT" = "0" ] && [ "$CODE" = "200" ] && { [ -z "$BODY" ] || [ "$BODY" = "null" ]; }; then
               echo "파이프라인 유휴 상태 — 배포 진행"
               exit 0
             fi
 
-            echo "파이프라인 실행 중 — 30초 대기 ($i/120): $BODY"
+            echo "파이프라인 실행 중 또는 상태 확인 불가 — 30초 대기 ($i/120, HTTP $CODE, curl $CURL_EXIT): $BODY"
             sleep 30
           done
-          echo "::error::60분 대기 후에도 파이프라인 실행 중 — 배포 중단"
+          echo "::error::60분 대기 후에도 파이프라인 유휴 상태를 확인하지 못함 — 배포 중단"
           exit 1
 
       - uses: actions/download-artifact@v4
