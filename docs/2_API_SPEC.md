@@ -1,5 +1,26 @@
 # 2_API_SPEC.md (JungleClear.gg API 명세서)
 
+## 요약
+- 공개 API 2개(챔피언 목록, 챔피언 상세)와 어드민 API 7개의 명세.
+- 공개 API는 프론트엔드 Mock 데이터의 기준이 되는 계약이다.
+- 어드민 API는 구현되어 있고 `X-Admin-Key` 헤더가 필요하다.
+
+## 조심할 것
+- **공개 API 2개는 아직 구현되지 않았다.** Phase 4에서 구현한다.
+- 이 문서는 2026-06 수정분을 포함한 현재 코드 기준이다. `main`에는 아직 없으므로 운영 동작과 다를 수 있다 (2026-12-26 기준).
+- 응답 형식이 다르다: 공개 API는 `{status, message, data}`로 감싸고, 어드민 API는 감싸지 않는다.
+- `tier=MASTER`와 `region=GLOBAL`은 명세에만 있다. 현재 수집 대상은 한국 서버의 챌린저와 그랜드마스터뿐이다.
+- **순위 값의 기준이 정해지지 않았다.** `tierRank`와 `popularityRank`를 어떻게 계산하는지, 인기순을 `sort`로 줄지 구현 전에 정해야 한다.
+- 예시의 소환사명, 기록, 영상 ID는 실제 데이터가 아니다.
+
+## 목차
+- [💡 공통 규칙](#-공통-규칙)
+- [API 1 메인 페이지: 챔피언 통합 목록 조회](#api-1-메인-페이지-챔피언-통합-목록-조회)
+- [API 2 상세 페이지: 챔피언 메타데이터 및 리더보드 조회](#api-2-상세-페이지-챔피언-메타데이터-및-리더보드-조회)
+- [어드민 API (Phase 2 구현 완료)](#어드민-api-phase-2-구현-완료)
+
+---
+
 ## 💡 공통 규칙
 * **Base URL:** `/api/v1`
 * **Response Type:** `application/json`
@@ -7,7 +28,7 @@
 ## [API 1] 메인 페이지: 챔피언 통합 목록 조회
 
 * **Endpoint:** `GET /api/v1/champions`
-* **Description:** 메인 페이지의 '인기 챔피언' 섹션, 챔피언 그리드 뷰 및 검색 자동완성에 필요한 전체 챔피언 요약 통계와 완성된 초상화 이미지 URL을 배열 형태로 반환합니다.
+* **Description:** 메인 페이지의 '인기 챔피언' 섹션, 챔피언 그리드 뷰 및 검색 자동완성에 필요한 전체 챔피언 요약 통계와 완성된 이미지 URL(초상화, Splash)을 배열 형태로 반환합니다.
 * **Query Parameters:**
   * `sort` (String, Optional): 정렬 기준 (`SPEED`: 클리어 빠른순(기본), `WIN_RATE`: 승률순, `NAME`: 가나다순)
   * `tier` (String, Optional): 티어 필터 (`ALL`(기본), `CHALLENGER`, `GRANDMASTER`, `MASTER`)
@@ -20,7 +41,7 @@
   "data": [
     {
       "championId": "LeeSin",
-      "championNameKo": "리신",
+      "championNameKo": "리 신",
       "portraitUrl": "https://ddragon.leagueoflegends.com/cdn/16.6.1/img/champion/LeeSin.png",
       "splashUrl": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/LeeSin_0.jpg",
       "bestClearTime": "03:05",
@@ -79,7 +100,7 @@
   "data": {
     "championMeta": {
       "championId": "LeeSin",
-      "championNameKo": "리신",
+      "championNameKo": "리 신",
       "title": "눈먼 수도승",
       "portraitUrl": "https://ddragon.leagueoflegends.com/cdn/16.6.1/img/champion/LeeSin.png",
       "splashUrl": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/LeeSin_0.jpg",
@@ -133,12 +154,12 @@
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| POST | `/api/v1/admin/pipeline/run?date=` | 파이프라인 비동기 실행 (실행 중이면 큐 추가, 가득 차면 429, 동일 일자 중복 409) |
+| POST | `/api/v1/admin/pipeline/run?date=` | 파이프라인 비동기 실행 (실행 중이면 큐 추가, 실행 중인 작업을 포함해 5개면 429, 동일 일자 중복 409) |
 | GET | `/api/v1/admin/pipeline/job/current` | 현재 실행 중인 Job 상태 (없으면 빈 응답) |
 | GET | `/api/v1/admin/pipeline/job/queue` | 대기 큐 목록 |
 | GET | `/api/v1/admin/pipeline/status?date=` | 특정 일자 완료 여부 (한 번이라도 SUCCESS면 completed=true) |
 | GET | `/api/v1/admin/pipeline/runs?limit=` | 실행 이력 (최신순, 기본 20) |
-| GET | `/api/v1/admin/riot-key/validate` | Riot API 키 유효성 검증 |
-| POST | `/api/v1/admin/riot-key` | Riot API 키 교체 (검증 후 교체, 실패 시 기존 키 유지) |
+| GET | `/api/v1/admin/riot-key/validate` | Riot API 키 유효성 검증. 키가 무효여도 200이며 `valid: false`로 구분 |
+| POST | `/api/v1/admin/riot-key` | Riot API 키 교체. 요청 본문 `{"apiKey": "..."}`. 검증 후 교체하고, 실패하면 기존 키를 유지한다. 실패해도 200이며 `success: false`로 구분 |
 
 > **참고:** 공개 API(챔피언 목록/상세)는 Phase 4에서 구현 예정이며, 구현 시 위 응답 래퍼 규약(`{status, message, data}`)을 따른다.

@@ -3,6 +3,24 @@
 > 이 문서는 현재 구현된 프론트엔드 코드 기반으로 정리한 디자인 시스템입니다.
 > Stitch 등 AI 도구나 개발자가 새 컴포넌트/페이지를 만들 때 이 문서를 참고하세요.
 
+## 요약
+- 현재 프론트엔드 코드의 색상, 글꼴, 공통 스타일, 컴포넌트, 화면 구조를 정리한 문서.
+- 새 화면이나 컴포넌트를 만들 때 여기 있는 토큰과 클래스를 먼저 쓴다. 없으면 여기에 추가하고 쓴다.
+- 기본 색상은 `#10B981`이다.
+
+## 조심할 것
+- 디자인 원칙(`design/jungle_clear_design/jungleclear_pro/DESIGN.md`)은 구분선으로 `white/5`만 허용하지만, 실제 코드는 `border-white/10`도 쓴다. 구현은 이 문서를 따른다.
+- 예시의 이미지 주소와 패치 버전은 고정값이다. 최신 버전이 아닐 수 있다.
+
+## 목차
+- [1. Design Tokens](#1-design-tokens)
+- [2. Utility Classes](#2-utility-classes)
+- [3. Common Patterns](#3-common-patterns)
+- [4. Component Set](#4-component-set)
+- [5. Data Types](#5-data-types)
+- [6. Image Sources](#6-image-sources)
+- [7. Page Structure](#7-page-structure)
+
 ---
 
 ## 1. Design Tokens
@@ -63,7 +81,7 @@ Material Design 3 기반의 다크 테마 색상 체계입니다. `globals.css`�
 | 요소 | 값 |
 |------|-----|
 | 최대 너비 | `max-w-[1440px] mx-auto` |
-| 페이지 좌우 패딩 | `px-8` |
+| 페이지 좌우 패딩 | `px-8` (상세 페이지는 `px-6 md:px-8`) |
 | 카드 내부 패딩 | `p-3` ~ `p-4` |
 | 그리드 간격 | `gap-4 md:gap-6` |
 | 섹션 간 간격 | `space-y-4` |
@@ -71,12 +89,25 @@ Material Design 3 기반의 다크 테마 색상 체계입니다. `globals.css`�
 
 ### 1-5. Responsive Breakpoints
 
-| 요소 | Mobile (<640) | Tablet (640-1024) | Desktop (≥1024) |
-|------|--------------|-------------------|-----------------|
-| GNB 메뉴 | 숨김 | 노출 (`md:flex`) | 노출 |
-| Hero 타이틀 | `text-5xl` | — | `text-7xl` |
-| 챔피언 그리드 | 2열 | 3~4열 | 5열 |
-| 상세 레이아웃 | 세로 스택 | — | 좌4:우8 split |
+Tailwind 기본값을 쓴다: `sm` 640px, `md` 768px, `lg` 1024px.
+
+| 요소 | <640 | 640~767 | 768~1023 | ≥1024 |
+|------|------|---------|----------|-------|
+| GNB 메뉴 | 숨김 | 숨김 | 노출 (`md:flex`) | 노출 |
+| Hero 타이틀 | `text-5xl` | `text-5xl` | `text-7xl` | `text-7xl` |
+| 챔피언 그리드 | 2열 | 3열 | 4열 | 5열 |
+| 상세 레이아웃 | 세로 스택 | 세로 스택 | 세로 스택 | 좌4:우8 split |
+
+### 1-6. Border Radius
+
+`globals.css`의 `@theme inline`에서 Tailwind 기본값보다 작게 재정의한다.
+
+| 토큰 | 값 |
+|------|-----|
+| `--radius` | `0.125rem` |
+| `--radius-lg` | `0.25rem` |
+| `--radius-xl` | `0.5rem` |
+| `--radius-full` | `0.75rem` |
 
 ---
 
@@ -195,8 +226,8 @@ max-h-[400px] overflow-y-auto
 | 컴포넌트 | 파일 | Props | 설명 |
 |---------|------|-------|------|
 | **HeroSection** | `components/home/HeroSection.tsx` | `champions: Champion[]` | 메인 타이틀 + 서브타이틀 + SearchBar |
-| **SearchBar** | `components/home/SearchBar.tsx` | `champions: Champion[]` | 검색 입력 필드. `championNameKo` 기준 필터링. 외부 클릭 시 드롭다운 닫힘 |
-| **SearchDropdown** | `components/home/SearchDropdown.tsx` | `results: Champion[]` | 검색 결과 드롭다운. 영상 있는 챔피언 상단, 없는 챔피언 하단 분리 |
+| **SearchBar** | `components/home/SearchBar.tsx` | `champions: Champion[]` | 검색 입력 필드. `championNameKo` 기준 필터링(공백 무시). 외부 클릭 또는 ESC로 드롭다운 닫힘 |
+| **SearchDropdown** | `components/home/SearchDropdown.tsx` | `results: Champion[]` | 검색 결과 드롭다운. 영상 있는 챔피언 상단, 없는 챔피언 하단 분리. 결과가 없으면 안내 문구 표시 |
 | **SearchItem** | `components/home/SearchItem.tsx` | `champion: Champion` | 검색 결과 개별 항목. hasVideo 여부에 따라 활성/비활성 상태 |
 | **ChampionGrid** | `components/home/ChampionGrid.tsx` | `champions: Champion[]` | 5열 반응형 그리드. hasVideo만 표시, popularityRank 정렬 |
 | **ChampionCard** | `components/home/ChampionCard.tsx` | `champion: Champion` | 개별 챔피언 카드. Splash 이미지 + 이름 + 승률 + Best 타임 |
@@ -221,7 +252,7 @@ max-h-[400px] overflow-y-auto
 /** 챔피언 목록 아이템 */
 interface Champion {
   championId: string;        // "LeeSin"
-  championNameKo: string;    // "리신"
+  championNameKo: string;    // "리 신"
   portraitUrl: string;       // Riot Data Dragon portrait URL
   splashUrl: string;         // Riot Data Dragon splash URL
   bestClearTime: string | null; // "03:05" 형식
@@ -246,7 +277,7 @@ interface ChampionMeta {
   banRate: number;           // 상세에서만 노출
   bestClearTime: string;
   bestClearTimeMs: number;
-  bestClearPatch: string;    // "14.10" 등
+  bestClearPatch: string;    // "16.6" 등
 }
 
 /** 영상 리더보드 아이템 */
@@ -254,7 +285,7 @@ interface Video {
   rank: number;
   clearTime: string;         // "03:05"
   clearTimeMs: number;
-  patchVersion: string;      // "14.10"
+  patchVersion: string;      // "16.6"
   summonerName: string;
   summonerTier: "CHALLENGER" | "GRANDMASTER" | "MASTER";
   youtubeVideoId: string;    // YouTube embed에 사용
@@ -273,7 +304,7 @@ interface ChampionDetail {
 
 모든 챔피언 이미지는 **Riot Data Dragon CDN**에서 직접 로드합니다. 서버 트래픽 없음.
 
-- **Portrait (정사각):** `https://ddragon.leagueoflegends.com/cdn/15.6.1/img/champion/{id}.png`
+- **Portrait (정사각):** `https://ddragon.leagueoflegends.com/cdn/16.6.1/img/champion/{id}.png`
 - **Splash (가로):** `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/{id}_0.jpg`
 
 `next.config.ts`에서 `images.remotePatterns`에 `ddragon.leagueoflegends.com` 등록 필요.
@@ -303,20 +334,22 @@ interface ChampionDetail {
 ### 상세 페이지 (`/champions/[id]`)
 ```
 <GNB />
-<main pt-16 grid-cols-12>
-  <aside col-span-4>
-    <ChampionMetaPanel>
-      <StatBox /> × 3
-      <ClearTimeCard />
-      <TierRankCard />
-    </ChampionMetaPanel>
-  </aside>
-  <section col-span-8>
-    <VideoPlayer />
-    <VideoList>
-      <VideoListItem />
-    </VideoList>
-  </section>
+<main pt-20 px-6 md:px-8>
+  <div grid-cols-12>
+    <div col-span-12 lg:col-span-4>
+      <ChampionMetaPanel>
+        <StatBox /> × 3
+        <ClearTimeCard />
+        <TierRankCard />
+      </ChampionMetaPanel>
+    </div>
+    <div col-span-12 lg:col-span-8>
+      <VideoPlayer />          ← 영상이 없으면 "영상 준비중입니다." 표시
+      <VideoList>              ← 영상이 2개 이상일 때만
+        <VideoListItem />
+      </VideoList>
+    </div>
+  </div>
 </main>
 <Footer />
 ```

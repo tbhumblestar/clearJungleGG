@@ -3,13 +3,36 @@
 > 작성일: 2026-06-12 | 범위: 백엔드 + 프론트엔드 + 인프라/CI/CD + SQL + 문서 전체
 > 모든 P0/P1 항목은 원본 코드에서 직접 재검증함. 코드 수정은 하지 않음 (합의 후 별도 진행).
 
+## 요약
+- 2026-06-12에 전체 코드를 검토한 결과와 조치 기록이다. P0 1건, P1 7건, P2 14건과 P3 다수를 찾았다.
+- 대부분 같은 날 수정했고, 남은 항목은 BACKLOG-012 ~ 015로 옮겼다.
+
+## 조심할 것
+- **검토 당시의 기록이다.** 본문의 줄 번호와 문제 설명은 수정 전 코드 기준이다. 결과는 "조치 결과"를 본다.
+- "조치 결과"와 "운영 반영 시 주의"의 틀린 내용은 2026-12-27에 바로잡았다 (P1-2, 테스트 수, 재검증 방법, 첫 배포 안내).
+- P1-3의 어드민 인증은 2026-12-26에 추가로 보강했다.
+- 여기 적힌 수정은 아직 `main`에 push되지 않았다 (2026-12-26 기준). 배포 전에 "운영 반영 시 주의"를 읽는다.
+
+## 목차
+- [베이스라인 (검토 시점 스냅샷)](#베이스라인-검토-시점-스냅샷)
+- [발견 건수](#발견-건수)
+- [P0 — 즉시 위험](#p0--즉시-위험)
+- [P1 — 수정 필요](#p1--수정-필요)
+- [P2 — 개선 권장](#p2--개선-권장)
+- [P3 — 참고 (요약)](#p3--참고-요약)
+- [부록 A: 추가 권장 테스트 목록](#부록-a-추가-권장-테스트-목록)
+- [부록 B: 수정 우선순위 제안 (합의용)](#부록-b-수정-우선순위-제안-합의용)
+- [조치 결과 (2026-06-12 수정 완료)](#조치-결과-2026-06-12-수정-완료)
+
+---
+
 ## 베이스라인 (검토 시점 스냅샷)
 
 - 백엔드 `./gradlew test`: **전체 통과** (BUILD SUCCESSFUL)
 - 프론트 `npm run lint`: 경고 2건 (layout.tsx 커스텀 폰트), 에러 0건
 - 프론트 `npx tsc --noEmit`: 에러 1건 — `.next/types`가 삭제된 `test-tierup` 라우트 참조 (스테일 아티팩트, 소스 문제 아님)
 
-## 요약
+## 발견 건수
 
 | 우선순위 | 건수 | 한 줄 요약 |
 |---|---|---|
@@ -121,16 +144,16 @@ env 키 "저장소 노출"(gitignore됨, 커밋 이력 없음), JobManager "메�
 
 ## 조치 결과 (2026-06-12 수정 완료)
 
-전 항목 일괄 수정을 진행함. 백엔드 테스트 전체 통과(통합 테스트 포함, 신규 테스트 +17건), 프론트 lint/tsc 통과 상태.
+전 항목 일괄 수정을 진행함. 백엔드 테스트 전체 통과(통합 테스트 포함, 신규 테스트 +23건), 프론트 lint/tsc 통과 상태.
 
 ### 수정 완료
 - **P0-1**: ① deploy 워크플로우에 파이프라인 게이트 추가 — 배포 전 `job/current`를 폴링해 실행 중이면 최대 60분 대기 후 중단. ② 복구 경로 추가 — Step 4 시작 시 `startPosition IS NULL`인 동일 일자 매치를 재분석 대상에 자동 합류 (`MatchDetailProcessor.recoverUnanalyzedMappings`)
 - **P1-1**: 순수성 검증을 4레벨 **직후** 프레임(누적 스냅샷) 기준으로 변경 + 동일 timestamp 킬 포함(`<=` 경계). 회귀 테스트 3건 추가, DS-4 문서 동기화. 통합 테스트 픽스처도 누적 스냅샷 형태로 교정
-- **P1-2**: 배치 저장 실패를 전파하도록 변경 (silent 유실 제거 — 실패 시 FAILED 처리 후 재실행하면 복구 경로로 회수)
-- **P1-3**: AdminKeyFilter fail-close 전환 + `MessageDigest.isEqual` 상수 시간 비교 + ec2-setup.sh env 템플릿에 `ADMIN_API_KEY` 추가. 테스트 7건 신규
+- **P1-2**: 배치 저장 실패를 삼키지 않도록 변경 (silent 유실 제거). 중간 배치가 실패하면 오류로 세고 배치를 유지해 다음 경기 때 다시 저장한다. 마지막 배치가 실패하면 FAILED로 끝나며, 저장되지 않은 경기는 같은 날짜를 재실행하면 다시 수집된다
+- **P1-3**: AdminKeyFilter fail-close 전환 + `MessageDigest.isEqual` 상수 시간 비교 + ec2-setup.sh env 템플릿에 `ADMIN_API_KEY` 추가. 테스트 6건 신규
 - **P1-4**: PipelineController `status`/`runs`에 `Dispatchers.IO` 격리, AdminController 파일 I/O도 격리
 - **P1-6**: 헬스체크를 실제 HTTP 응답(200/403) 폴링으로 교체(최대 150초) + `app.jar.prev` 백업/자동 롤백 + 아티팩트 보존 7일
-- **P1-7**: PipelineJobManagerTest(5), AdminKeyFilterTest(7), RiotApiClient 재시도 소진/5xx/404(3), MatchDetailProcessor 복구·전파(4), StatsAggregator 신규 동작(2) 추가
+- **P1-7**: PipelineJobManagerTest(5), AdminKeyFilterTest(6), RiotApiClient 재시도 소진/5xx/404(3), MatchDetailProcessor 복구·전파(4), StatsAggregator 신규 동작(2) 추가
 - **P2-1**: `PipelineJob` 가변 필드 `@Volatile` + `submit`/완료 처리 `synchronized` (TOCTOU 제거), 코루틴 스코프 `SupervisorJob` 추가
 - **P2-2**: Swagger 기본값 `false` + 루트 리다이렉트를 Swagger 활성 시에만 등록
 - **P2-3/4**: 커밋 메시지 env 전달 + python3 JSON 직렬화(인젝션 제거), `concurrency` 그룹, 빌드 전 `./gradlew check`, Gradle 캐시, workflow 자기 자신 paths 포함
@@ -146,11 +169,11 @@ env 키 "저장소 노출"(gitignore됨, 커밋 이력 없음), JobManager "메�
 ### 보류 (개발자 결정 필요)
 - **P1-5 (schema.sql `pipeline_run_log` 누락)**: CLAUDE.md 규칙상 SQL 파일은 개발자 직접 수정. `src/test/resources/schema.sql:73`의 테스트 스키마를 참고해 반영 권장 (`target_date` 인덱스 포함)
 - **P2-7 (jsonb `@JdbcTypeCode`)**: 테스트 H2 스키마가 json 컬럼을 TEXT로 정의하고 있어 어노테이션 추가 시 테스트 호환성이 깨질 수 있음. 운영 `DB_URL`의 `stringtype` 파라미터 확인 후 테스트 스키마와 함께 전환 필요
-- **기존 적재 데이터 재검증**: 순수성 기준 강화(P1-1) 이전에 적재된 `pure_fullcamp_clear_record`에는 느슨한 기준 통과분이 포함될 수 있음. 과거 일자 재실행 또는 유지 여부 결정 필요
+- **기존 적재 데이터 재검증**: 순수성 기준 강화(P1-1) 이전에 적재된 `pure_fullcamp_clear_record`에는 느슨한 기준 통과분이 포함될 수 있음. 재검증 또는 유지 여부 결정 필요. 과거 일자를 재실행해도 이미 분석한 경기는 건너뛰므로 재검증되지 않는다 (BACKLOG-013)
 - **P3 잔여**: next/font 전환(시각 회귀 위험), GNB Leaderboards 링크(제품 결정), `5_DEPLOYMENT_ARCHITECTURE.md` Ubuntu 버전 표기(실제 EC2 OS 확인 필요), 8_LOL_DOMAIN_KNOWLEDGE 돌거인/돌거북 중복 의심(도메인 사실 확인 필요)
 
 ### 운영 반영 시 주의
 1. **EC2 backend.env에 `ADMIN_API_KEY`가 반드시 설정되어 있어야 함** — fail-close 전환으로 미설정 시 어드민 페이지·배포 게이트가 모두 403으로 막힘
 2. Swagger 기본값이 `false`로 바뀌어 로컬에서 쓰려면 `SWAGGER_ENABLED=true` 필요
 3. systemd 유닛(JVM 플래그)·스왑은 ec2-setup.sh 재실행 또는 수동 반영 필요
-4. 이번 변경의 **첫 배포는 파이프라인 게이트가 아직 구버전에 없으므로** 어드민 페이지에서 파이프라인 유휴 상태를 수동 확인 후 push할 것
+4. 파이프라인 게이트는 push한 커밋의 워크플로우로 실행되므로 **첫 배포부터 동작한다.** 그래도 60분 제한이 있으므로 어드민 페이지에서 유휴 상태를 확인하고 push할 것

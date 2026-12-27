@@ -1,4 +1,25 @@
-# 5_RIOT_API_GUIDE.md (Riot Data Dragon API 사용 가이드)
+# 6_RIOT_API_GUIDE.md (Riot API 사용 가이드)
+
+## 요약
+- 프로젝트에서 쓰거나 쓸 예정인 Riot API의 주소, 파라미터, 응답 필드를 정리한 문서.
+- Data Dragon(챔피언, 이미지, 룬, 주문), League(유저 목록), Match-V5(매치 목록, 상세, 타임라인)를 다룬다.
+- 이 문서의 API-A ~ API-H 번호를 다른 문서가 인용하므로 바꾸지 않는다.
+
+## 조심할 것
+- 시각 단위가 섞여 있다: 매치 목록 조회는 **초**, 매치 상세의 `gameStartTimestamp`는 **밀리초**다.
+- 타임라인의 위치와 피해량은 1분 간격이라 그 사이는 알 수 없다. 일반 정글 몬스터 처치 이벤트도 없다.
+- 룬(API-C2)과 소환사 주문(API-C3)을 조회하는 코드는 아직 없다.
+- 매치 목록은 챔피언으로 거를 수 없다.
+- 킬 관여 판정은 4레벨과 **같은 시각의 킬도 포함**한다. 정본은 `9_DATA_STRATEGY.md`의 DS-4다.
+- 챔피언 수(16.6.1)와 티어별 인원(2026-03-28)은 조회 당시 값이다.
+
+## 목차
+- [1. 개요](#1-개요)
+- [2. API 엔드포인트](#2-api-엔드포인트)
+- [3. League API — 상위 티어 유저 목록 조회](#3-league-api--상위-티어-유저-목록-조회)
+- [4. Match-V5 API — 매치 데이터 조회](#4-match-v5-api--매치-데이터-조회)
+
+---
 
 ## 1. 개요
 Riot Games의 **Data Dragon (ddragon)** 은 챔피언 메타데이터와 이미지 리소스를 제공하는 정적 데이터 CDN입니다.
@@ -47,9 +68,9 @@ Riot Games의 **Data Dragon (ddragon)** 은 챔피언 메타데이터와 이미�
 
 | 타입 | URL 패턴 | 비율 | 용도 |
 |------|----------|------|------|
-| **Portrait** (초상화) | `https://ddragon.leagueoflegends.com/cdn/{version}/img/champion/{championId}.png` | 1:1 (120x120) | 메인 페이지 챔피언 카드, 검색 자동완성 썸네일 |
-| **Loading** (로딩 화면) | `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/{championId}_0.jpg` | ~2:3 (세로) | 상세 페이지 좌측 패널 |
-| **Splash** (스플래시 아트) | `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/{championId}_0.jpg` | ~16:9 (가로) | 상세 페이지 배경 |
+| **Portrait** (초상화) | `https://ddragon.leagueoflegends.com/cdn/{version}/img/champion/{championId}.png` | 1:1 (120x120) | 검색 자동완성 썸네일 |
+| **Loading** (로딩 화면) | `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/{championId}_0.jpg` | ~2:3 (세로) | 현재 사용하지 않음 |
+| **Splash** (스플래시 아트) | `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/{championId}_0.jpg` | ~16:9 (가로) | 메인 페이지 챔피언 카드, 상세 페이지 좌측 패널 |
 
 > **참고:** Loading, Splash URL에는 버전이 포함되지 않음. `_0`은 기본 스킨을 의미.
 
@@ -80,7 +101,7 @@ Riot Games의 **Data Dragon (ddragon)** 은 챔피언 메타데이터와 이미�
 | `14` | 점화 |
 | `12` | 순간이동 |
 
-> **캐싱:** 룬/소환사 주문 데이터는 챔피언 메타데이터와 동일하게 패치당 1회 조회 후 캐싱.
+> **캐싱 (미구현):** 룬/소환사 주문 데이터는 패치당 1회 조회 후 캐싱할 계획이다.
 
 ---
 
@@ -168,7 +189,7 @@ Riot Games의 **Data Dragon (ddragon)** 은 챔피언 메타데이터와 이미�
 #### queue / type 파라미터 참고
 * `queue`: 게임 모드를 숫자 ID로 구분. `type`과 AND 조건으로 동작.
 * 큐 ID 전체 목록: `https://static.developer.riotgames.com/docs/lol/queues.json`
-* 파이프라인에서 사용하는 주요 큐 ID:
+* 주요 큐 ID (파이프라인은 `420`만 사용):
 
 | queue ID | 설명 |
 |----------|------|
@@ -180,8 +201,8 @@ Riot Games의 **Data Dragon (ddragon)** 은 챔피언 메타데이터와 이미�
 * `startTime`/`endTime`은 **Epoch seconds (Unix timestamp)** 기준, **매치 시작 시각**으로 필터링
 * 배치 실행 시 전날 00:00~23:59를 지정하면 하루치 매치를 깔끔하게 수집 가능
 ```
-예: startTime=1774569600 (2026-03-25 00:00:00 KST)
-    endTime=1774655999   (2026-03-25 23:59:59 KST)
+예: startTime=1774364400 (2026-03-25 00:00:00 KST)
+    endTime=1774450799   (2026-03-25 23:59:59 KST)
     queue=420, count=100
 ```
 
@@ -213,7 +234,7 @@ Riot Games의 **Data Dragon (ddragon)** 은 챔피언 메타데이터와 이미�
 | `championName` | String | 챔피언 영문 ID (예: `"Hecarim"`) |
 | `teamId` | Number | `100`=블루, `200`=레드 |
 | `teamPosition` | String | 포지션. **정글러 필터링은 `"JUNGLE"` 사용** |
-| `win` | Boolean | 승리 여부. 추후 승률 통계에 활용 |
+| `win` | Boolean | 승리 여부. 승률과 상성 통계에 사용 |
 | `perks` | Object | 룬 정보. 주 룬 트리(4개) + 부 룬 트리(2개) + 스탯 파편. ID 매핑은 API-C2 참고 |
 | `summoner1Id` / `summoner2Id` | Number | 소환사 주문 ID. ID 매핑은 API-C3 참고 |
 
@@ -291,5 +312,5 @@ Riot Games의 **Data Dragon (ddragon)** 은 챔피언 메타데이터와 이미�
 2. Timeline `metadata.participants` 배열에서 해당 puuid의 인덱스 → `participantId` 매핑
 3. `frames[1].participantFrames[participantId].position`으로 **1분 시점 위치 → 시작 캠프 판별**
 4. `LEVEL_UP` 이벤트에서 해당 participantId의 **level === 4 도달 timestamp 추출**
-5. `CHAMPION_KILL` 이벤트에서 해당 timestamp 이전에 **killerId/victimId/assistingParticipantIds에 포함되면 폐기**
+5. `CHAMPION_KILL` 이벤트에서 해당 timestamp **이하**(동시 포함)에 **killerId/victimId/assistingParticipantIds에 포함되면 폐기**
 

@@ -3,6 +3,29 @@
 > `9_DATA_STRATEGY.md`의 데이터 전략을 어떤 코드/모듈/배치 로직으로 실현하는지를 정의하는 문서입니다.
 > `3_FRONTEND_IMPLEMENTATION.md`가 PRD의 화면을 구현하는 지시서라면, 이 문서는 데이터 전략을 구현하는 지시서입니다.
 
+## 요약
+- `9_DATA_STRATEGY.md`의 데이터 전략을 어떤 코드로 구현했는지 정리한 문서.
+- 핵심은 넌블로킹(WebClient)과 블로킹(JPA)을 함께 쓰는 구조다. JPA 호출은 반드시 `Dispatchers.IO`로 격리한다.
+- 파이프라인은 Step 0~5로 매일 01시(KST)에 돈다. Step 4의 저장 전에 중단되면 같은 날짜를 다시 실행해 복구할 수 있다.
+
+## 조심할 것
+- 이 문서는 2026-06 수정분을 포함한 현재 코드 기준이다. `main`에는 아직 없으므로 운영 동작과 다를 수 있다 (2026-12-26 기준).
+- `@Transactional` 서비스는 `suspend`로 만들지 않는다.
+- **재실행으로 복구되지 않는 중단이 두 가지 있다.**
+  - Step 4에서 시작 위치를 저장한 뒤 클리어 기록을 저장하기 전에 멈추면, 그 클리어 기록은 누락된다.
+  - Step 5에서 멈추면 재실행해도 통계를 다시 만들지 않는다. 같은 패치의 새 경기가 들어와야 갱신된다.
+- **SUCCESS가 모든 경기를 처리했다는 뜻은 아니다.** 경기별 조회가 실패해도 오류 수만 세고 계속 진행한다. 빠진 경기는 같은 날짜를 수동으로 다시 실행해야 회수된다.
+- 인증 필터에서 경로를 검사할 때는 라우터와 같은 파서(`PathPattern`)를 쓴다.
+- 테스트를 돌리면 `backend.env`의 실제 값이 환경 변수로 들어간다. 테스트에서 설정값을 출력하지 않는다. **`DISCORD_WEBHOOK_URL`이 있으면 통합 테스트가 실제 채널로 알림을 보낸다.**
+- 로컬에서 `bootRun`을 실행하면 `backend.env`의 DB에 연결되고 01시 스케줄러도 켜진다.
+
+## 목차
+- [1. 기술 스택](#1-기술-스택)
+- [2. 핵심 아키텍처: 하이브리드 I/O](#2-핵심-아키텍처-하이브리드-io)
+- [3. 개발 방식: API Spec 기반 TDD](#3-개발-방식-api-spec-기반-tdd)
+- [4. 패키지 구조](#4-패키지-구조)
+- [5. 파이프라인 실행 흐름](#5-파이프라인-실행-흐름)
+
 ---
 
 ## 1. 기술 스택
@@ -27,7 +50,7 @@
 
 | 구역 | 실행 환경 | 역할 | 특징 |
 |------|-----------|------|------|
-| **비동기/넌블로킹** | Netty EventLoop | Riot API 호출 (WebClient), 흐름 제어 | `suspend` 함수로 스레드 점유 없이 수백 건 동시 처리 |
+| **비동기/넌블로킹** | Netty EventLoop | Riot API 호출 (WebClient), 흐름 제어 | `suspend` 함수로 스레드를 점유하지 않고 대기. 호출은 1.3초 간격으로 순차 처리 (Rate Limit) |
 | **동기/블로킹** | `Dispatchers.IO` | DB 저장/조회 (JPA) | 반드시 `withContext(Dispatchers.IO)`로 격리 |
 
 ### 2-2. 절대 규칙
@@ -151,7 +174,7 @@ backend/src/main/kotlin/backend/
 │   └── DiscordNotifier.kt            # Discord 웹훅 알림 (실패 시 warn 로그만)
 ├── pipeline/
 │   ├── MatchCollectionPipeline.kt    # Step 0~5 오케스트레이션 + 중단 복구
-│   ├── PipelineJobManager.kt         # 비동기 실행 + 단일 실행 보장 + 대기 큐(최대 5)
+│   ├── PipelineJobManager.kt         # 비동기 실행 + 단일 실행 보장 + 대기 큐(실행 중 포함 최대 5)
 │   ├── ChampionSyncService.kt       # Step 0: DDragon → champion
 │   ├── UserPoolCollector.kt          # Step 1: 챌린저+그마 puuid 수집
 │   ├── MatchIdCollector.kt           # Step 2: 매치 ID 수집 + DB 중복 제거
@@ -159,7 +182,7 @@ backend/src/main/kotlin/backend/
 │   ├── TimelineAnalyzer.kt          # Step 4: 타임라인 → 시작위치 + 순수 클리어
 │   └── StatsAggregator.kt           # Step 5: 통계 집계 (변경 패치만 재집계)
 ├── riot/
-│   ├── RiotApiClient.kt             # suspend 함수 7개, 매치 API는 429/5xx retry (DDragon 제외)
+│   ├── RiotApiClient.kt             # suspend 함수 7개, League·Match API는 429/5xx retry (DDragon 제외)
 │   ├── RiotRateLimiter.kt           # Mutex + 1.3초 간격
 │   └── dto/
 │       ├── ChampionDataDragonDto.kt
@@ -169,6 +192,8 @@ backend/src/main/kotlin/backend/
 └── scheduler/
     └── MatchCollectionScheduler.kt   # @Scheduled cron 매일 01시 KST → JobManager.submit
 ```
+
+어드민 페이지는 `backend/src/main/resources/static/admin.html`에 있는 정적 HTML이다.
 
 ## 5. 파이프라인 실행 흐름
 
@@ -183,7 +208,7 @@ Step 5: 통계 집계        — DB 기반 집계 → champion_stats, champion_m
 
 실행 방법:
 - **자동:** 매일 01시 KST (`MatchCollectionScheduler` → `PipelineJobManager.submit`)
-- **수동:** `POST /api/v1/admin/pipeline/run?date=2026-04-25` (X-Admin-Key 헤더 필요. 실행 중이면 큐에 추가, 최대 5개)
+- **수동:** `POST /api/v1/admin/pipeline/run?date=2026-04-25` (X-Admin-Key 헤더 필요. 실행 중이면 큐에 추가. 실행 중인 작업을 포함해 최대 5개)
 - 유저 풀 제한(`userLimit`)은 `MatchCollectionPipeline.execute()` 파라미터로만 존재하며 API로는 노출되지 않음 (테스트용)
 
 중단 복구:

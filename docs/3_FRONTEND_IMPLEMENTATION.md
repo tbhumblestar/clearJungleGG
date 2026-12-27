@@ -1,5 +1,22 @@
 # 3_FRONTEND_IMPLEMENTATION.md (프론트엔드 구현 지시서)
 
+## 요약
+- `1_PRD.md`의 유저 경험을 어떤 컴포넌트와 데이터로 구현했는지 정리한 문서.
+- 메인 페이지와 상세 페이지 모두 구현이 끝났다.
+- 색상, 타이포, 컴포넌트 Props는 `frontend/DESIGN_SYSTEM.md`에 있다.
+
+## 조심할 것
+- **이 문서의 Phase 1, 2는 화면 구현 순서다.** `7_ROADMAP.md`의 Phase와 다르며, 둘 다 로드맵의 Phase 1에 속한다.
+- 데이터는 전부 `src/data/mock.ts`에서 온다. API를 호출하는 코드는 아직 없다.
+- 이 문서는 2026-06 수정분을 포함한 현재 코드 기준이다. `main`에는 아직 없으므로 운영 동작과 다를 수 있다 (2026-12-26 기준).
+- Mock의 영상 ID는 실제 YouTube 영상이지만 표시된 선수의 기록이 아니다. 같은 영상을 여러 선수에게 쓰기도 한다.
+
+## 목차
+- [🚀 Phase 1 메인 페이지 구현 ✅ 완료](#-phase-1-메인-페이지-구현--완료)
+- [🚀 Phase 2 상세 페이지 구현 ✅ 완료](#-phase-2-상세-페이지-구현--완료)
+
+---
+
 ## 🚀 [Phase 1] 메인 페이지 구현 ✅ 완료
 
 > PRD 참고: [화면 1] 메인 페이지
@@ -17,8 +34,8 @@
 | PRD 유저 경험 | 구현 방법 |
 |-------------|----------|
 | "MASTER THE JUNGLE" 타이틀 + 서브카피 | `components/home/HeroSection.tsx` — `text-5xl md:text-7xl` 반응형 |
-| 검색창 입력 → 자동완성 드롭다운 | `components/home/SearchBar.tsx` — `useState`로 query/isOpen 관리, `championNameKo` 필터링, 외부 클릭 시 닫힘 |
-| 영상 있는 챔피언 상단 활성 / 없는 챔피언 하단 비활성 분리 | `components/home/SearchDropdown.tsx` — `withVideo`/`withoutVideo` 배열 분리 렌더링 |
+| 검색창 입력 → 자동완성 드롭다운 | `components/home/SearchBar.tsx` — `useState`로 query/isOpen 관리, `championNameKo` 필터링(공백 무시 — "리신"으로 "리 신" 검색), 외부 클릭 또는 ESC로 닫힘 |
+| 영상 있는 챔피언 상단 활성 / 없는 챔피언 하단 비활성 분리 | `components/home/SearchDropdown.tsx` — `withVideo`/`withoutVideo` 배열 분리 렌더링. 결과가 없으면 "검색 결과가 없습니다." 표시 |
 | 검색 결과: 썸네일 + 이름 + 승률 + Best 타임 + Watch Video | `components/home/SearchItem.tsx` — `hasVideo` 여부로 활성/비활성 분기. 활성: `<Link>`로 상세 이동. 비활성: grayscale, "영상 준비중" |
 
 ### 1-3. 챔피언 그리드 구현
@@ -43,8 +60,9 @@
 ### 2-1. 페이지 구조
 | PRD 유저 경험 | 구현 방법 |
 |-------------|----------|
-| 좌측(챔피언 정보) : 우측(영상) 2분할 | `app/champions/[id]/page.tsx` — `grid-cols-12`, 좌 `col-span-4`, 우 `col-span-8`. 모바일: 세로 스택 |
+| 좌측(챔피언 정보) : 우측(영상) 2분할 | `app/champions/[id]/page.tsx` — `grid-cols-12`, 좌 `lg:col-span-4`, 우 `lg:col-span-8`. 1024px 미만: 세로 스택 |
 | 존재하지 않는 챔피언 접근 시 404 | `notFound()` 호출 |
+| 영상이 없는 챔피언의 상세 페이지 | 플레이어와 리더보드 대신 "영상 준비중입니다." 표시 |
 
 ### 2-2. 좌측 패널 — 챔피언 정보
 | PRD 유저 경험 | 구현 방법 |
@@ -60,7 +78,7 @@
 | 1위 영상 자동 로드 + RECORD HOLDER 뱃지 | `components/detail/VideoPlayer.tsx` — YouTube iframe 16:9 임베드, `rank === 1`일 때 뱃지 노출 |
 | 리더보드: 순위/소환사명/티어/시간/패치 | `components/detail/VideoListItem.tsx` — 티어별 뱃지 스타일 (challenger/grandmaster/master) |
 | 현재 재생 항목 시각적 강조 | `isActive` prop → primary 보더 + `pulse-border` + 녹색 순위 텍스트 |
-| 다른 항목 클릭 → 영상 전환 | `useState(selectedVideoIndex)` → `onSelect` 콜백으로 인덱스 변경 → VideoPlayer 갱신 |
+| 다른 항목 클릭 → 영상 전환 | `useState(selectedIndex)` → `onSelect` 콜백으로 인덱스 변경 → VideoPlayer 갱신 |
 | 영상 1개 → 리더보드 숨김 | `components/detail/VideoList.tsx` — `videos.length <= 1` 이면 `return null` |
 
 ### 2-4. 데이터

@@ -2,6 +2,31 @@
 
 > 백엔드에서 데이터를 어떻게 수집하고, 정제하고, 저장하는지를 정의하는 문서입니다.
 
+## 요약
+- 한국 서버 챌린저와 그랜드마스터 약 1,000명(2026-03-28 조회)의 솔로 랭크를 매일 수집한다.
+- 원본은 `jungle_match_record`다. 통계는 여기서 집계하고, 클리어 기록은 타임라인을 분석해 매치 기록에 연결한다.
+- 4레벨까지 킬에 관여했거나, 4레벨 직후 프레임까지 라인 미니언을 잡았거나 챔피언에게 피해를 줬으면 클리어 기록에서 제외한다.
+- DS-1 ~ DS-6 번호를 다른 문서와 코드가 인용하므로 바꾸지 않는다.
+
+## 조심할 것
+- "풀캠프 클리어 시간"은 **4레벨 달성 시간**이다. 캠프를 모두 잡은 시각이 아니다.
+- 캠프 좌표는 커뮤니티 자료 기반의 추정값이다.
+- 수집 명단에 없는 정글러는 `summoner_tier`가 비어 있다. 클리어 기록과 `champion_clear_stats`에 이들의 기록도 섞여 있으므로, 순위나 녹화 후보를 뽑을 때 티어로 거른다.
+- `champion_clear_stats`는 표본이 없으면 평균과 최고 기록을 **0**으로 저장한다. `sample_count > 0`으로 거르지 않으면 0초가 1위가 된다.
+- 챔피언에게 피해를 받기만 한 경우는 걸러내지 못한다.
+- 순수성 기준을 강화한 코드는 아직 배포되지 않았다 (2026-12-26 기준). 배포 전에 쌓인 기록에는 오염된 값이 있을 수 있다 (BACKLOG-013).
+- `champion_stats`에는 밴만 된 챔피언(`pick_count = 0`)도 있다. 승률을 계산할 때 거른다.
+- `pipeline_run_log` 테이블은 `schema.sql`에 없다 (BACKLOG-012). 2-7절은 엔티티 코드 기준이다.
+- 매치 기록에는 정글러 2명이 각각 한 행이다. 매치 수를 셀 때는 중복을 제거한다.
+
+## 목차
+- [DS-1 수집 범위 및 배치 주기](#ds-1-수집-범위-및-배치-주기)
+- [DS-2 DB 테이블 설계](#ds-2-db-테이블-설계)
+- [DS-3 매치 상세 처리 (API-G 파싱)](#ds-3-매치-상세-처리-api-g-파싱)
+- [DS-4 타임라인 분석 (API-H)](#ds-4-타임라인-분석-api-h)
+- [DS-5 통계 집계](#ds-5-통계-집계)
+- [DS-6 메타데이터 관리](#ds-6-메타데이터-관리)
+
 ---
 
 ## [DS-1] 수집 범위 및 배치 주기
@@ -15,6 +40,7 @@
 | 챔피언 통계 | 승률, 픽률, 밴률 | `champion_stats` |
 | 챔피언 상성 | 정글 챔피언 간 1:1 승률 (카운터 밴 추천용) | `champion_matchup` |
 | 풀캠프 클리어 기록 | 순수성 검증 통과한 클리어 타임 (영상 녹화 후보) | `pure_fullcamp_clear_record` |
+| 클리어 속도 통계 | 챔피언·패치·팀·시작위치별 클리어 타임 | `champion_clear_stats` |
 
 ### 1-2. 수집 대상
 * **서버:** 한국(KR)
@@ -31,6 +57,9 @@
 ### 1-4. 파이프라인 개요
 
 ```
+0. 챔피언 동기화 → [DS-6]
+   API-A (버전) + API-B (챔피언 목록) → champion 갱신
+
 1. 유저 풀 확보
    API-D (챌린저) + API-E (그랜드마스터) → puuid ~1,000명 (인메모리)
 
@@ -46,6 +75,7 @@
 
 5. 통계 집계 → [DS-5]
    jungle_match_record 기반 → champion_stats, champion_matchup 갱신
+   + pure_fullcamp_clear_record → champion_clear_stats 갱신
 ```
 
 ---
@@ -75,7 +105,7 @@ erDiagram
 
     jungle_match_record {
         BIGSERIAL id PK "Auto increment"
-        VARCHAR match_id UK "Riot 매치 ID"
+        VARCHAR match_id "Riot 매치 ID (champion_id와 묶어 UNIQUE)"
         VARCHAR champion_id FK "플레이 챔피언"
         VARCHAR team "BLUE / RED"
         BOOLEAN win "승리 여부"
@@ -130,7 +160,7 @@ erDiagram
 
 ### 2-1. champion (챔피언 메타데이터)
 
-Data Dragon에서 패치당 1회 동기화. 챔피언 기본 정보 + 변경 이력 관리.
+파이프라인을 실행할 때마다 Data Dragon과 동기화. 챔피언 기본 정보 + 변경 이력 관리.
 
 | 컬럼 | 타입 | 설명 |
 |------|------|------|
@@ -154,7 +184,7 @@ Data Dragon에서 패치당 1회 동기화. 챔피언 기본 정보 + 변경 이
   }
 ]
 ```
-* 패치 동기화 시 기존 값과 비교하여 변경점이 있으면 `champion_history` 배열에 추가
+* 동기화 시 기존 값과 비교하여 변경점이 있으면 `champion_history` 배열에 추가
 * 변경이 없으면 `patch_version`과 `updated_at`만 갱신
 
 ### 2-2. jungle_match_record (원천 데이터 — SSOT)
@@ -184,6 +214,7 @@ Data Dragon에서 패치당 1회 동기화. 챔피언 기본 정보 + 변경 이
 * `UNIQUE(match_id, champion_id)` — 동일 매치+챔피언 중복 방지
 * `INDEX(champion_id)` — 챔피언별 조회
 * `INDEX(champion_id, opponent_champion_id)` — 상성 조회
+* `INDEX(patch_version)` — 패치별 집계
 
 ### 2-3. champion_stats (파생 — 통계 집계)
 
@@ -248,9 +279,26 @@ Data Dragon에서 패치당 1회 동기화. 챔피언 기본 정보 + 변경 이
 | `avg_clear_time_ms` | INT | 평균 클리어 시간 (밀리초) |
 | `best_clear_time_ms` | INT | 최고(최단) 클리어 시간 (밀리초) |
 | `sample_count` | INT | 샘플 수 (순수 풀캠프 클리어 기록 기반) |
-| `start_count` | INT | 이 시작위치로 시작한 전체 경기 수 |
-| `total_games` | INT | 해당 챔피언/패치/팀의 전체 경기 수. 시작 비율 = start_count / total_games |
+| `start_count` | INT | 이 시작위치로 시작한 경기 수 (순수성 검증 통과 여부와 무관) |
+| `total_games` | INT | 해당 챔피언/패치/팀의 경기 수. 시작위치가 NULL이거나 `UNKNOWN`인 경기는 제외. 시작 비율 = start_count / total_games |
 | `updated_at` | TIMESTAMP | 마지막 집계 시각 |
+
+### 2-7. pipeline_run_log (파이프라인 실행 이력)
+
+파이프라인을 실행할 때마다 1행 저장. 다른 테이블과 연결되지 않는다.
+
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| `id` | BIGINT (PK) | Auto increment |
+| `target_date` | DATE | 수집 대상 날짜 |
+| `patch_version` | VARCHAR | 실행 시점의 패치 버전 |
+| `status` | VARCHAR | `RUNNING` / `SUCCESS` / `FAILED` |
+| `match_count` | INT | 저장한 매치 기록 수. 경기당 정글러 2명이므로 경기 수의 약 2배 (nullable) |
+| `clear_record_count` | INT | 클리어 기록 수 (nullable) |
+| `user_pool_size` | INT | 유저 풀 크기 (nullable) |
+| `error_message` | TEXT | 실패 원인 (nullable) |
+| `started_at` | TIMESTAMP | 시작 시각 |
+| `finished_at` | TIMESTAMP | 종료 시각 (nullable) |
 
 ---
 
@@ -316,7 +364,7 @@ Data Dragon에서 패치당 1회 동기화. 챔피언 기본 정보 + 변경 이
 | # | 검증 조건 | 데이터 소스 | 판별 기준 |
 |---|----------|-----------|----------|
 | 1 | 킬/데스/어시스트 관여 | `CHAMPION_KILL` 이벤트 | 4레벨 달성 timestamp **이하**(동시 포함)의 모든 CHAMPION_KILL에서 `killerId`, `victimId`, `assistingParticipantIds`에 본인 participantId가 포함되면 실패. 동시 timestamp를 포함하는 이유: 킬 경험치로 4레벨을 달성한 경우 킬 이벤트와 LEVEL_UP이 같은 timestamp를 가진다 |
-| 2 | 라인 미니언 경험치 흡수 | `participantFrames` 스냅샷 | 4레벨 달성 **직후** 프레임(누적 스냅샷)에서 `minionsKilled > 0`이면 실패 |
+| 2 | 라인 미니언 처치 | `participantFrames` 스냅샷 | 4레벨 달성 **직후** 프레임(누적 스냅샷)에서 `minionsKilled > 0`이면 실패 |
 | 3 | 챔피언 대상 데미지 발생 | `participantFrames` 스냅샷 | 4레벨 달성 **직후** 프레임(누적 스냅샷)에서 `totalDamageDoneToChampions > 0`이면 실패 |
 
 > **1번은 이벤트 기반**이라 타임스탬프가 정확하다. **2·3번은 1분 간격 스냅샷**이라 최대 1분의 오차가 있다. **직후 프레임**을 쓰면 4레벨 이후의 행동이 포함되어 깨끗한 기록이 폐기될 수 있지만(오탐), **직전 프레임**을 쓰면 스냅샷~4레벨 사이의 오염이 통과해 버린다. 보수성 원칙(오탐 폐기는 허용, 오염 통과는 불가)에 따라 직후 프레임을 사용한다.
@@ -334,7 +382,7 @@ Data Dragon에서 패치당 1회 동기화. 챔피언 기본 정보 + 변경 이
 | 엣지 케이스 | 왜 자연 도태되는가 |
 |------------|-------------------|
 | 페이크 동선 (인베이드 방어 등) | 이동 시간 낭비 → 클리어 타임 지연 → 상위 기록 불가 |
-| 미니언 경험치 흡수 (Leeching) | 라인 이동 시간 낭비 → 클리어 타임 지연 → 상위 기록 불가 |
+| 미니언을 처치하지 않고 경험치만 흡수 (Leeching, 검증 2번에 걸리지 않음) | 라인 이동 시간 낭비 → 클리어 타임 지연 → 상위 기록 불가 |
 
 ---
 
@@ -342,7 +390,7 @@ Data Dragon에서 패치당 1회 동기화. 챔피언 기본 정보 + 변경 이
 
 ### 5-1. champion_stats 집계
 
-배치 완료 후 `jungle_match_record` 기반으로 `champion_stats`를 갱신한다.
+매치 수집과 타임라인 분석이 끝나면 `jungle_match_record` 기반으로 `champion_stats`를 갱신한다. 이번 실행에서 데이터가 바뀐 패치만 다시 집계한다 (5-2, 5-3도 같다).
 
 ```
 픽 수 (pick_count):
@@ -386,7 +434,7 @@ best_clear_time_ms: 해당 그룹의 최고(최단) 클리어 시간
 sample_count:       해당 그룹의 레코드 수
 ```
 
-* `start_position`이 NULL인 레코드는 집계에서 제외 (타임라인 분석 실패 케이스)
+* `start_position`이 NULL(타임라인 분석 전 또는 실패)이거나 `UNKNOWN`(판별 불가)인 레코드는 집계에서 제외
 * 구현: `StatsAggregator.aggregateChampionClearStats()`
 
 ---
@@ -395,7 +443,7 @@ sample_count:       해당 그룹의 레코드 수
 
 ### 6-1. 챔피언 메타데이터 동기화
 * **저장:** `champion` 테이블 (DS-2 섹션 2-1)
-* **동기화 주기:** 패치당 1회. 새 패치 감지는 `versions.json`의 첫 번째 값 변경 여부로 판단.
+* **동기화 주기:** 파이프라인을 실행할 때마다(Step 0). `versions.json`의 첫 번째 값을 최신 버전으로 쓰며, 패치가 바뀌었는지는 확인하지 않는다.
 * **동기화 흐름:**
   1. Data Dragon `champion.json` 조회
   2. DB의 기존 데이터와 비교
@@ -403,8 +451,8 @@ sample_count:       해당 그룹의 레코드 수
   4. 변경 없으면 → `patch_version`, `updated_at`만 갱신
   5. 신규 챔피언 발견 시 → INSERT
 
-### 6-2. 룬/소환사 주문 메타데이터
-* 패치당 1회 조회 후 **인메모리 캐싱** (DB 저장 불필요)
+### 6-2. 룬/소환사 주문 메타데이터 (미구현)
+* 패치당 1회 조회 후 **인메모리 캐싱**할 계획 (DB 저장 불필요)
 * 숫자 ID → 한글 이름 매핑용 (jungle_match_record의 runes/summoner_spells 해석)
 
 ### 6-3. 이미지 URL
