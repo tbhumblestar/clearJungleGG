@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.server.ServerWebExchange
 import org.springframework.web.server.WebFilter
 import org.springframework.web.server.WebFilterChain
+import org.springframework.web.util.pattern.PathPatternParser
 import reactor.core.publisher.Mono
 import java.security.MessageDigest
 
@@ -19,9 +20,8 @@ class AdminKeyFilter(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    private val protectedPrefixes = listOf(
-        "/api/v1/admin/"
-    )
+    // 라우터와 같은 파서로 판정한다
+    private val protectedPattern = PathPatternParser.defaultInstance.parse("/api/v1/admin/**")
 
     init {
         if (adminApiKey.isBlank()) {
@@ -30,9 +30,7 @@ class AdminKeyFilter(
     }
 
     override fun filter(exchange: ServerWebExchange, chain: WebFilterChain): Mono<Void> {
-        val path = exchange.request.uri.path
-
-        if (protectedPrefixes.none { path.startsWith(it) }) {
+        if (!protectedPattern.matches(exchange.request.path.pathWithinApplication())) {
             return chain.filter(exchange)
         }
 
