@@ -75,6 +75,7 @@
 | `12_REPLAY_RECORDING.md` | 리플레이 녹화 설계 및 실험 기록 | Phase 3, `recorder/`(윈도우 녹화 프로그램) 작업 시 |
 | `13_COMMIT_MESSAGE.md` | 커밋 메시지 작성법 | 커밋하거나 amend하기 전에 항상 |
 | `14_GAME_CLIENT_API.md` | 롤 클라이언트와 게임 프로그램의 로컬 API (LCU, Replay API) | 리플레이 다운로드, 카메라, 녹화, 선수 위치를 다룰 때. 새로 알게 된 것도 여기에 추가 |
+| `15_LANE_SKILL_OVERLAY.md` | 라인전 영상에 스킬 쿨타임을 붙이는 방법과 실험 기록 (로드맵과 별개) | 라인전 분석 영상을 만들거나 영상 여러 개를 합칠 때 |
 | `9_DATA_STRATEGY.md` | 데이터 전략서 (수집, 정제, 저장 기준) | 백엔드 데이터 로직 구현, 새로운 데이터 수집 항목 추가 시 |
 | `frontend/DESIGN_SYSTEM.md` | 디자인 시스템 및 컴포넌트 셋 | UI 수정, 새 컴포넌트 구현 시. Stitch 등 외부 AI 도구에게도 이 문서를 제공할 것 |
 
