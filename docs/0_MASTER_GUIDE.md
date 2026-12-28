@@ -72,8 +72,9 @@
 | `6_RIOT_API_GUIDE.md` | Riot API 가이드 | 챔피언 이미지 URL, 데이터 파이프라인 구현 시 |
 | `8_LOL_DOMAIN_KNOWLEDGE.md` | LoL 도메인 지식 (스폰 타임, 게임 메커니즘 등) | 타임라인 분석 기준값, 정글 캠프 관련 로직 구현 시 |
 | `11_CODE_REVIEW_2026-06.md` | 2026-06 전면 코드 재검토 보고서 (기록) | 6월 수정의 배경이나 보류 항목의 근거를 확인할 때 |
-| `12_REPLAY_RECORDING.md` | 리플레이 녹화 설계 및 실험 절차 | Phase 3, `recorder/`(윈도우 녹화 프로그램) 작업 시 |
+| `12_REPLAY_RECORDING.md` | 리플레이 녹화 설계 및 실험 기록 | Phase 3, `recorder/`(윈도우 녹화 프로그램) 작업 시 |
 | `13_COMMIT_MESSAGE.md` | 커밋 메시지 작성법 | 커밋하거나 amend하기 전에 항상 |
+| `14_GAME_CLIENT_API.md` | 롤 클라이언트와 게임 프로그램의 로컬 API (LCU, Replay API) | 리플레이 다운로드, 카메라, 녹화, 선수 위치를 다룰 때. 새로 알게 된 것도 여기에 추가 |
 | `9_DATA_STRATEGY.md` | 데이터 전략서 (수집, 정제, 저장 기준) | 백엔드 데이터 로직 구현, 새로운 데이터 수집 항목 추가 시 |
 | `frontend/DESIGN_SYSTEM.md` | 디자인 시스템 및 컴포넌트 셋 | UI 수정, 새 컴포넌트 구현 시. Stitch 등 외부 AI 도구에게도 이 문서를 제공할 것 |
 
